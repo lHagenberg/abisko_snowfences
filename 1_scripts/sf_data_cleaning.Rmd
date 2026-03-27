@@ -312,6 +312,44 @@ rawData %>%
   osf_upload("2_data/2_clean/traits/try_traits.csv")
 ```
 
+### TRY mycorrhizal associations
+```{r}
+
+#| label: data import
+try_myco <- rtry_import("2_data/1_raw/traits/try_myco_association.txt")
+community <- read.csv("2_data/2_clean/sf_community.csv")
+
+```
+
+```{r}
+#| label: wrangling
+try_summary <- try_myco %>%
+  rtry_explore(TraitName, SpeciesName)
+
+myco_data <- try_myco %>%
+  #rtry_exclude(ErrorRisk >= 3, baseOn = ObsDataID) %>% # exclude outliers according to error risk
+  #rtry_select_row(complete.cases(TraitID) & complete.cases(StdValue)) %>%
+  rtry_select_col(
+    ObservationID,
+    AccSpeciesID,
+    SpeciesName,
+    TraitID,
+    TraitName,
+    OrigValueStr,
+    Reference
+  ) %>% # remove anciliary data
+  filter(TraitName == "Mycorrhiza type") %>% 
+  distinct(SpeciesName, OrigValueStr
+)
+
+```
+
+```{r}
+
+
+
+```
+
 # soil data
 
 ## soil chem comp
@@ -370,12 +408,13 @@ rawData %>%
 ```
 
 ## soil temp
-
+### Tomst 
 ```{r}
 #| label: pull data from osf
-if (!file.exists("2_data/1_raw/clim/seasonal_soil_temperatures.csv")) {
+
+if (!file.exists("2_data/1_raw/clim/tomst_soil_temp.csv")) {
   if (!dir.exists("2_data/1_raw/clim")) {
-    dir.create("2_data/1_raw/clim", recursive = TRUE)
+    dir.create("2_data/1_raw/clim", recursive = true)
  }
 
   rawData %>%
@@ -384,8 +423,29 @@ if (!file.exists("2_data/1_raw/clim/seasonal_soil_temperatures.csv")) {
     osf_ls_files() %>%
     filter(name == "clim") %>%
     osf_ls_files() %>%
+    osf_download("2_data/1_raw/clim", conflicts = "overwrite")
+}
+
+```
+
+### seasonal temperatures
+```{r}
+#| label: pull data from osf
+ 
+if (!file.exists("2_data/1_raw/clim/seasonal_soil_temperatures.csv")) {
+  if (!dir.exists("2_data/1_raw/clim")) {
+    dir.create("2_data/1_raw/clim", recursive = true)
+ }
+
+  rawdata %>%
+    osf_ls_files() %>%
+    filter(name == "raw") %>%
+    osf_ls_files() %>%
+    filter(name == "clim") %>%
+    osf_ls_files() %>%
     osf_download("2_data/1_raw/clim")
 }
+
 ```
 
 # upload to osf

@@ -1,0 +1,69 @@
+---
+title: "soil temperature"
+author: "Liyenne"
+date: "2025-12-04"
+output: html_document
+knit: (function(input, ...) {
+    rmarkdown::render(
+      input,
+      output_dir = here::here("outputs")
+    )
+  })
+cache: false
+---
+
+# Setup
+```{r}
+#| label: load packages
+pkgs <- c("tidyverse", "myClim")
+
+install.packages(pkgs[!pkgs %in% installed.packages()[, "Package"]])
+lapply(pkgs, library, character.only = TRUE)
+```
+
+```{r}
+#| label: import data
+
+envDat <- read_csv("2_data/1_raw/clim/enviromental_table.csv"); head(envDat, 10)
+
+tmpDat <- read_csv("2_data/1_raw/clim/soil_temperature.csv") |> 
+    select(-1) |> 
+    mutate(
+        date = ymd(datetime),
+        .before = locality_id
+    ); head(tmpDat, 10)
+
+mc_read_data()
+
+```
+
+```{r}
+#| label: exploratory plots
+tmpDat |>
+  select(datetime, date, vegetation, plot, treatment, value) |>
+  pivot_wider(
+    id_cols = c(datetime, date, plot, vegetation),
+    names_from = "treatment",
+    values_from = "value"
+  ) |>
+mutate(diff = sf - ctl) |>
+  pivot_longer(
+    cols = c(sf:diff),
+    names_to = "treatment",
+    values_to = "value"
+  ) |>
+  group_by(date, vegetation, treatment) |>
+  summarise(
+    meanT = mean(value, na.rm = TRUE),
+    ciH = quantile(value, probs = 0.05, na.rm = TRUE),
+    ciL = quantile(value, probs = 0.95, na.rm = TRUE),
+  ) |>
+  ggplot() +
+  geom_line(aes(x = date, y = meanT, color = treatment)) +
+  geom_ribbon(
+    aes(x = date, ymax = ciH, ymin = ciL, fill = treatment),
+    alpha = 0.5
+  ) +
+  facet_wrap(~vegetation, nrow = 3)
+
+```
