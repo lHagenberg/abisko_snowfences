@@ -67,3 +67,29 @@ mutate(diff = sf - ctl) |>
   facet_wrap(~vegetation, nrow = 3)
 
 ```
+
+## Tab s2. microclimate
+
+```{r}
+#| label: data import
+
+envDat <- read_csv("2_data/1_raw/clim/enviromental_table.csv"); head(envDat, 10)
+
+```
+
+```{r}
+#| label: plotting
+envDat |>
+  pivot_longer(
+    cols = c(depth_cm, SWE_mm, avg_growing_season:JJA),
+    names_to = "env_var",
+    values_to = "value"
+  ) |>
+  ggplot(aes(x = veg, y = value, fill = treat)) +
+  geom_boxplot() +
+  facet_wrap2(
+   vars(env_var),
+   scales = "free_y"
+  )
+
+```

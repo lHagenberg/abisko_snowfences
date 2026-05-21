@@ -430,7 +430,6 @@ ggarrange(pa, pb, ncol = 2, labels = c("a", "b"), hjust = c(-1, -16), widths = c
 ```{r}
 #| label: import data
 
-envDat <- read_csv("2_data/1_raw/clim/enviromental_table.csv"); head(envDat, 10)
 
 tmpDat <- read_csv("2_data/1_raw/clim/soil_temperature.csv") |> 
     select(-1) |> 
@@ -527,6 +526,7 @@ ggsave(
 )
 
 ```
+
 
 ## Fig s2. biomass brms
 
