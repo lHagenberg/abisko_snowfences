@@ -15,7 +15,19 @@ cache: false
 # Setup
 ```{r}
 #| label: load packages
-pkgs <- c("tidyverse", "myClim")
+pkgs <- c(
+  "tidyverse",
+  "myClim", 
+  # modelling
+  "lme4",
+  "nlme",
+  "glmmTMB",
+  "emmeans",
+  # diagnostics
+  "fitdistrplus",
+  "broom.mixed",
+  "DHARMa"
+)
 
 install.packages(pkgs[!pkgs %in% installed.packages()[, "Package"]])
 lapply(pkgs, library, character.only = TRUE)
@@ -39,6 +51,7 @@ mc_read_data()
 
 ```{r}
 #| label: exploratory plots
+ 
 tmpDat |>
   select(datetime, date, vegetation, plot, treatment, value) |>
   pivot_wider(
@@ -68,8 +81,145 @@ mutate(diff = sf - ctl) |>
 
 ```
 
-## Tab s2. microclimate
+# Analysis
+## environmental comparisons
+```{r}
+#| label: check distribution
 
+dist <- fitdist(envDat$DJF, "norm")
+plot(dist)
+ 
+```
+
+### soil temperature
+```{r}
+#| label: model tests
+ 
+fit <- lm( # fen
+  DJF ~ treat,
+  data = filter(envDat, veg == "d")
+)
+results <- glance(fit)
+
+fit <- lm( # heath
+  DJF ~ treat,
+  data = filter(envDat, veg == "e")
+)
+results <- glance(fit) |> 
+  bind_rows(results)
+
+fit <- lm( # ridge
+  DJF ~ treat,
+  data = filter(envDat, veg == "x")
+)
+results <- glance(fit) |> 
+  bind_rows(results)
+
+results <- results |> 
+  mutate(
+    var = "winter_temp",
+    habitat = c("ridge", "heath", "fen"),
+    .before = r.squared
+  )
+
+all_results <- results
+rm(results)
+
+```
+
+```{r}
+
+simulationOutput <- simulateResiduals(fittedModel = fit)
+plot(simulationOutput)
+testDispersion(simulationOutput); rm(simulationOutput)
+
+```
+
+### snow depth
+```{r}
+#| label: model tests
+
+fit <- lm( # fen
+  depth_cm ~ treat,
+  data = filter(envDat, veg == "d")
+)
+results <- glance(fit)
+
+fit <- lm( # heath
+  depth_cm ~ treat,
+  data = filter(envDat, veg == "e")
+)
+results <- glance(fit) |> 
+  bind_rows(results)
+
+fit <- lm( # ridge
+  depth_cm ~ treat,
+  data = filter(envDat, veg == "x")
+)
+results <- glance(fit) |> 
+  bind_rows(results)
+
+results <- results |> 
+  mutate(
+    var = "snow_depth",
+    habitat = c("ridge", "heath", "fen"),
+    .before = r.squared
+  )
+
+all_results <- bind_rows(all_results, results)
+rm(results)
+
+```
+
+### growing season
+```{r}
+#| label: model tests
+
+fit <- lm( # fen
+  avg_growing_season ~ treat,
+  data = filter(envDat, veg == "d")
+)
+results <- glance(fit)
+
+fit <- lm( # heath
+  avg_growing_season ~ treat,
+  data = filter(envDat, veg == "e")
+)
+results <- glance(fit) |> 
+  bind_rows(results)
+
+fit <- lm( # ridge
+  avg_growing_season ~ treat,
+  data = filter(envDat, veg == "x")
+)
+results <- glance(fit) |> 
+  bind_rows(results)
+
+results <- results |> 
+  mutate(
+    var = "growing_season",
+    habitat = c("ridge", "heath", "fen"),
+    .before = r.squared
+  )
+
+all_results <- bind_rows(all_results, results)
+rm(results)
+
+```
+
+```{r}
+#| label: write results to csv
+
+all_results <- all_results |> 
+  select(habitat, var, everything()) |> 
+  arrange(habitat) 
+
+write_csv(all_results, "3_output/2_statistics/clim/environmentals.csv")
+rm(all_results)
+
+```
+
+## Tab s2. microclimate
 ```{r}
 #| label: data import
 
