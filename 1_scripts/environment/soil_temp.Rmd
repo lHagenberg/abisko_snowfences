@@ -91,50 +91,6 @@ plot(dist)
  
 ```
 
-### soil temperature
-```{r}
-#| label: model tests
- 
-fit <- lm( # fen
-  DJF ~ treat,
-  data = filter(envDat, veg == "d")
-)
-results <- glance(fit)
-
-fit <- lm( # heath
-  DJF ~ treat,
-  data = filter(envDat, veg == "e")
-)
-results <- glance(fit) |> 
-  bind_rows(results)
-
-fit <- lm( # ridge
-  DJF ~ treat,
-  data = filter(envDat, veg == "x")
-)
-results <- glance(fit) |> 
-  bind_rows(results)
-
-results <- results |> 
-  mutate(
-    var = "winter_temp",
-    habitat = c("ridge", "heath", "fen"),
-    .before = r.squared
-  )
-
-all_results <- results
-rm(results)
-
-```
-
-```{r}
-
-simulationOutput <- simulateResiduals(fittedModel = fit)
-plot(simulationOutput)
-testDispersion(simulationOutput); rm(simulationOutput)
-
-```
-
 ### snow depth
 ```{r}
 #| label: model tests
@@ -161,8 +117,88 @@ results <- glance(fit) |>
 
 results <- results |> 
   mutate(
-    var = "snow_depth",
-    habitat = c("ridge", "heath", "fen"),
+    var = "depth_cm",
+    veg = c("x", "e", "d"),
+    .before = r.squared
+  )
+
+all_results <- results
+rm(results)
+
+```
+
+```{r}
+
+simulationOutput <- simulateResiduals(fittedModel = fit)
+plot(simulationOutput)
+testDispersion(simulationOutput); rm(simulationOutput)
+
+```
+
+### winter temperature
+```{r}
+#| label: model tests
+ 
+fit <- lm( # fen
+  DJF ~ treat,
+  data = filter(envDat, veg == "d")
+)
+results <- glance(fit)
+
+fit <- lm( # heath
+  DJF ~ treat,
+  data = filter(envDat, veg == "e")
+)
+results <- glance(fit) |> 
+  bind_rows(results)
+
+fit <- lm( # ridge
+  DJF ~ treat,
+  data = filter(envDat, veg == "x")
+)
+results <- glance(fit) |> 
+  bind_rows(results)
+
+results <- results |> 
+  mutate(
+    var = "DJF",
+    veg = c("x", "e", "d"),
+    .before = r.squared
+  )
+
+all_results <- bind_rows(all_results, results)
+rm(results)
+
+```
+
+### summer temperature
+```{r}
+#| label: model tests
+ 
+fit <- lm( # fen
+  JJA ~ treat,
+  data = filter(envDat, veg == "d")
+)
+results <- glance(fit)
+
+fit <- lm( # heath
+  JJA ~ treat,
+  data = filter(envDat, veg == "e")
+)
+results <- glance(fit) |> 
+  bind_rows(results)
+
+fit <- lm( # ridge
+  JJA ~ treat,
+  data = filter(envDat, veg == "x")
+)
+results <- glance(fit) |> 
+  bind_rows(results)
+
+results <- results |> 
+  mutate(
+    var = "JJA",
+    veg = c("x", "e", "d"),
     .before = r.squared
   )
 
@@ -197,8 +233,8 @@ results <- glance(fit) |>
 
 results <- results |> 
   mutate(
-    var = "growing_season",
-    habitat = c("ridge", "heath", "fen"),
+    var = "avg_growing_season",
+    veg = c("x", "e", "d"),
     .before = r.squared
   )
 
@@ -207,15 +243,61 @@ rm(results)
 
 ```
 
+### descriptives
+```{r}
+#| label: calculate means and sd
+means <- envDat |>
+  select(plot_id, everything(), -c(SWE_mm, avg_frost_season)) |>
+  pivot_longer(
+    cols = depth_cm:JJA,
+    names_to = "var",
+    values_to = "mean"
+  ) |>
+  pivot_wider(
+    names_from = treat,
+    values_from = mean
+  ) |>
+  group_by(veg, var, plot_id) |>
+  mutate(diff = SF - C) |>
+  group_by(veg, var) |>
+  summarise(
+    diff = mean(diff, na.rm = TRUE)
+  )
+
+sds <- envDat |>
+  select(plot_id, everything(), -c(SWE_mm, avg_frost_season)) |>
+  pivot_longer(
+    cols = depth_cm:JJA,
+    names_to = "var",
+    values_to = "mean"
+  ) |>
+  pivot_wider(
+    names_from = treat,
+    values_from = mean
+  ) |>
+  group_by(veg, var, plot_id) |>
+  mutate(diff = SF - C) |>
+  group_by(veg, var) |>
+  summarise(
+    sds = sd(diff, na.rm = TRUE)
+  )
+
+descriptives <- full_join(means, sds)
+rm(means, sds)
+
+```
+
 ```{r}
 #| label: write results to csv
 
 all_results <- all_results |> 
-  select(habitat, var, everything()) |> 
-  arrange(habitat) 
+  select(veg, var, everything()) |> 
+  arrange(veg) |> 
+  left_join(descriptives) |> 
+  select(veg, var, diff, sds, p.value, everything())
 
 write_csv(all_results, "3_output/2_statistics/clim/environmentals.csv")
-rm(all_results)
+rm(all_results, descriptives)
 
 ```
 
