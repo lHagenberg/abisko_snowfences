@@ -130,6 +130,7 @@ bm_nmds <- ggplot() +
   #geom_line(data = meta_nmds, aes(x = NMDS1, y = NMDS2, group = site_id), alpha = 0.3) +
   annotate("text", x = -1, y = 1.4, label = "stress = 0.091") +
   #xlim(min(spec_nmds$NMDS1) * 1.1, max(spec_nmds$NMDS1) * 1.1) +
+  labs(colour = "veg. type", fill = "veg. type") +
   theme_classic() +
   theme(
     panel.border = element_rect(color = "black", fill = NA, size = 1),
@@ -217,29 +218,29 @@ lbm <- community |>
   mutate(hbt_tr = paste(habitat, treatment, sep = "-"))
 
 pa <- ggplot() +
-  geom_col(
-    data = tbm,
-    aes(x = habitat, y = raw_mean, fill = treatment, alpha = .5),
-    position = position_dodge(),
-    show.legend = FALSE
-  ) +
+  #geom_col(
+  #  data = tbm,
+  #  aes(x = habitat, y = raw_mean, fill = treatment, alpha = .5),
+  #  position = position_dodge(),
+  #  show.legend = FALSE
+  #) +
   geom_col(
     data = lbm,
     aes(x = habitat, y = raw_mean, fill = treatment),
     position = position_dodge(),
   ) +
-  geom_errorbar(
-    data = tbm,
-    aes(
-      x = habitat,
-      ymin = raw_mean - raw_sd,
-      ymax = raw_mean + raw_sd,
-      group = treatment
-    ),
-    position = position_dodge(width = 0.9),
-    alpha = 0.5,
-    width = .2
-  ) +
+  #geom_errorbar(
+  #  data = tbm,
+  #  aes(
+  #    x = habitat,
+  #    ymin = raw_mean - raw_sd,
+  #    ymax = raw_mean + raw_sd,
+  #    group = treatment
+  #  ),
+  #  position = position_dodge(width = 0.9),
+  #  alpha = 0.5,
+  #  width = .2
+  #) +
   geom_errorbar(
     data = lbm,
     aes(
@@ -262,7 +263,7 @@ pa <- ggplot() +
         -2
       })
     ),
-    x = "Habitat"
+    x = "Veg. type"
   ) +
   theme_classic() +
   theme(
@@ -296,6 +297,11 @@ lbm <- community |>
   ) |>
   mutate(gr_tr = paste(habitat, treatment, sep = "-"))
 
+# significance
+sig <- data.frame(sig = c(rep("", 4), "*", rep("", 12), "*", rep("", 6)))
+sig_pos <- data.frame(sig_pos = c(rep(NA, 4), 65.45, rep(NA, 12), 26.04, rep(NA, 6)))
+lbm <- bind_cols(lbm, sig, sig_pos); rm(sig)
+
 lsbm <- community |>
   mutate(group = factor(group, levels = c("eS", "dS", "F", "G"))) |>
   filter(!is.na(group)) |>
@@ -314,31 +320,32 @@ lsbm <- community |>
 
 
 pb <- ggplot() +
-  geom_col(
-    data = lsbm,
-    aes(x = group, y = raw_mean, fill = treatment, alpha = .5),
-    position = "dodge",
-    show.legend = FALSE
-  ) +
+  #geom_col(
+  #  data = lsbm,
+  #  aes(x = group, y = raw_mean, fill = treatment, alpha = .5),
+  #  position = "dodge",
+  #  show.legend = FALSE
+  #) +
   geom_col(
     data = lbm,
     aes(x = group, y = raw_mean, fill = treatment),
     position = "dodge"
   ) +
+  #geom_errorbar(
+  #  data = lsbm,
+  #  aes(
+  #    x = group,
+  #    ymin = raw_mean - raw_sd,
+  #    ymax = raw_mean + raw_sd,
+  #    group = gr_tr
+  #  ),
+  #  position = position_dodge(width = 0.9),
+  #  alpha = 0.5,
+  #  width = .2
+  #) +
   geom_errorbar(
-    data = lsbm,
-    aes(
-      x = group,
-      ymin = raw_mean - raw_sd,
-      ymax = raw_mean + raw_sd,
-      group = gr_tr
-    ),
-    position = position_dodge(width = 0.9),
-    alpha = 0.5,
-    width = .2
-  ) +
-  geom_errorbar(
-    data = lbm[lbm$group %in% c("eS", "dS"), ],
+    data = lbm,
+    #data = lbm[lbm$group %in% c("eS", "dS"), ],
     aes(
       x = group,
       ymin = raw_mean - raw_sd,
@@ -349,7 +356,9 @@ pb <- ggplot() +
     alpha = 0.5,
     width = .2
   ) +
-  scale_y_continuous(expand = expansion(mult = c(0, .1))) +
+  geom_text(data = lbm, aes(y = sig_pos, x = group, label = sig),
+                  position = position_dodge(width = 0)) +
+  scale_y_continuous(expand = expansion(mult = c(0, .2))) +
   facet_wrap(~habitat, nrow = 3, strip.position = "right", scales = "free_y") +
   scale_fill_manual(
     values = c("#999999", "#4da6ff")
@@ -377,7 +386,7 @@ pb
 bm_bars_alt <- ggarrange(
   pb,
   pa,
-  labels = c("a", "b"),
+  labels = c("", ""),
   widths = c(3, 2.25),
   legend.grob = legend,
   legend = "bottom"
@@ -406,7 +415,7 @@ ggarrange(
 )
 
 ggsave(
-  "3_output/1_figures/publication_ready/community_composition1.tif",
+  "3_output/1_figures/publication_ready/community_composition2.tif",
   height = 4.5,
   width = 7
 )
@@ -472,7 +481,7 @@ pa <- ggplot() +
         legend.box = "vertical",
         legend.box.just = "left",
         legend.margin = margin(t = -8)) +
-  labs(x = "PC1 (75%)", y = "PC2 (14%)", color = "Habitat", shape = "Treatment"); pa
+  labs(x = "PC1 (75%)", y = "PC2 (14%)", color = "veg. type", shape = "treatment"); pa
 
 #ggsave("3_output/1_figures/traits/plot_pca.tif", height = 6, width = 6)
 ```
@@ -588,7 +597,7 @@ sig_positions <- boot_traits_bm |>
     upper_whisker = min(q3 + 1.5 * iqr, max(mean, na.rm = TRUE)),
     # Use actual max or whisker, whichever is higher
     y_base = max(upper_whisker, na.rm = TRUE),
-    y_pos = y_base + (trait_range * 0.13),
+    y_pos = y_base + (first(trait_range * 0.13)),
     .groups = "drop"
   ) |>
   left_join(boot_traits_lm) |>
@@ -610,7 +619,7 @@ pa <- boot_traits_bm |>
   scale_y_continuous(expand = expansion(mult = c(0.1, 0.13))) +
   facet_wrap(~ trait, scales = "free", ncol = 4, nrow = 2,
              labeller = as_labeller(trait_labs, label_parsed)) +
-  labs(x = "Habitat", y = "Community weighted mean") +
+  labs(x = "Vegetation type", y = "Community weighted mean") +
   theme_classic() +
   theme(panel.spacing = unit(.0, "lines"),
         panel.border = element_rect(color = "black", fill = NA, size = 1),
@@ -645,7 +654,7 @@ pb <- varpart_r2 |>
 #| label: export figure
 ggarrange(pa, pb, ncol = 2, labels = c("a", "b"), hjust = c(-1, -16), widths = c(5.5, 2.5))
 
-#ggsave("3_output/1_figures/publication_ready/trait_means.tif", height = 4, width = 8)
+ggsave("3_output/1_figures/publication_ready/trait_means.tif", height = 4, width = 8)
 ```
 
 # ESM

@@ -452,6 +452,7 @@ pairAdonis_results <- map_dfr(unique(meta_data$habitat), ~ {
   relocate(habitat, comparison)
 
 write.csv(pairAdonis_results, "3_output/2_statistics/community/pairwise_adonis_community.csv", row.names = FALSE)
+
 ```
 
 ```{r PERMANOVA meadow}
