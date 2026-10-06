@@ -31,6 +31,7 @@ pkgs <- c(
   # plotting
   "ggplot2",
   "ggpubr",
+  "ggh4x",
   "openxlsx",
   "conflicted"
 )
@@ -40,100 +41,68 @@ purrr::walk(pkgs, library, character.only = TRUE); rm(pkgs)
 
 conflict_prefer("select", "dplyr")
 conflict_prefer("filter", "dplyr")
+
 ```
 
-# Data import
-```{r data import}
-#| label: trait data
+# CWMs
+```{r}
 
-traits <- read_csv("2_data/2_clean/traits/traits_w.csv") %>%
-  mutate(across(ID:group, as.factor))
+traits_w <- read.csv("2_data/2_clean/traits/traits_w.csv") %>%
+  mutate(across(plot:group, as.factor))
+community <- read.csv("2_data/2_clean/sf_community.csv") %>%
+  mutate(across(plot:group, as.factor)) %>%
+  filter(part == "leaf") %>%
+  filter(biomass > 0)
 
-traits_l <- read_csv("2_data/2_clean/traits/traits_l.csv") %>%
-  mutate(across(ID:trait, as.factor))
+x <- community %>%
+  select(plot, spec, group, biomass) %>%
+  left_join(traits_w)
+
+cwmsFunctional <- x %>%
+  #group_by(plot, group) %>%
+  summarize(
+    across(height:CN_ratio, ~ weighted.mean(.x, biomass, na.rm = TRUE)),
+    .by = c(plot, group)
+  ) %>%
+  mutate(
+    habitat = str_sub(plot, 1, 1),
+    treatment = str_sub(plot, 3, -1),
+   .after = plot
+   )
+
+write_csv(cwmsFunctional, "2_data/2_clean/traits/functionalGroup_cwms.csv")
 
 ```
 
 ```{r}
-#| label: taxonomic information
+#| label: fig 4a. bm weighted CWMs
  
-species_list <- read_csv("2_data/1_raw/community/2025/sf_vp_species_list.csv") %>% 
-  mutate(across(1:5, as.factor))
-
-```
-
-```{r}
-# biomass model outputs
-biomass_models <- read_csv("3_output/2_statistics/biomass/biomass_models.csv") %>% 
-  filter(spec != "Rholap")
-```
-
-```{r}
-#| label: community composition data (l)
- 
-community <- read_csv("2_data/2_clean/sf_community.csv") %>% 
-  filter(spec != "Rholap") %>% 
-  mutate(across(plot:group, ~as.factor(.))) %>% 
-  mutate(site = substr(plot, 1,2))
-
-```
-
-```{r}
-#| label: calculate biomass for community
- 
-community_biomass <- community %>% 
-  left_join(biomass_models, by = "spec") %>% 
-  dplyr::select(plot:estimate, sig) %>% 
-  mutate(biomass = hits * estimate) %>% 
-  drop_na(biomass)#%>% 
-  #select(!estimate:sig)
-
-```
-
-## with chem
-### full community
-```{r}
-
-comm <- community %>% 
-  filter(part == "leaf") %>% 
-  select(!c(biomass, part)) 
-
-filled_traits <- trait_fill(
-comm = comm, traits = traits_l, # BEWARE: it matters which trait dataset you use!!! 
-scale_hierarchy = c("habitat", "site", "treatment", "plot"),
-taxon_col = c("species", "genus", "family"), value_col = "trait_value",
-trait_col = "trait", abundance_col = "hits", complete_only = TRUE, leaf_id = "ID"
-)
-autoplot(filled_traits)
-
-trait_missing(filled_trait = filled_traits, comm = community)
-
-boot_traits <- trait_np_bootstrap(filled_traits = filled_traits, nrep = 10, sample_size = 100)
-
-trait_summarise_boot_moments(boot_traits)
-
-```
-
-```{r}
 facet_order <- c("height", "SLA", "LDMC", "CN_ratio", "wC", "wN", "d13C", "d15N")
-trait_labs <- c("plant height", "SLA", "LDMC", "C:N ratio", "% C", "% N", as.character(bquote(δ^13*C)), as.character(bquote(δ^15*N)))
-names(trait_labs) <- c("height", "SLA", "LDMC", "wC", "wN", "CN_ratio", "d13C", "d15N")
-
-boot_traits %>% 
-  filter(trait %in% c("SLA", "LDMC", "height", "wC", "wN", "CN_ratio", "d13C", "d15N")) %>%
-  mutate(trait = factor(trait, levels = facet_order)) %>%
-  mutate(habitat = factor(habitat, levels = c("fen", "heath", "ridge"))) %>%
-  ggplot(aes(x = habitat, y = mean, fill = treatment)) + 
-  geom_boxplot() + 
+trait_labs <- c("Height", "SLA", "LDMC", "C:N~ratio", "'%'~C", "'%'~N", "delta^13*C", "delta^15*N")
+names(trait_labs) <- facet_order
+ 
+cwmsFunctional %>% 
+    pivot_longer(height:CN_ratio, names_to = "trait", values_to = "mean") %>% 
+  filter(trait %in% c("SLA", "LDMC", "height", "wC", "wN", "CN_ratio", "d13C", "d15N")) |>
+  mutate(trait = factor(trait, levels = facet_order)) |>
+  ggplot(aes(x = habitat, y = mean, fill = treatment)) +
+  geom_boxplot() +
+  #geom_text(data = sig_positions, aes(y = y_pos, label = significance),
+  #                position = position_dodge(width = 0)) +
   scale_fill_manual(values = c("#999999", "#4da6ff")) +
-  facet_wrap(~ trait, scales = "free", ncol = 4, nrow = 2) + 
+  #scale_y_continuous(expand = expansion(mult = c(0.1, 0.13))) +
+  facet_grid2(rows = vars(group), cols = vars(trait), scales = "free", independent = "y") +
+  labs(x = "Vegetation type", y = "Community weighted mean") +
+  #facet_wrap(~ trait, scales = "free", ncol = 4, nrow = 2,
+  #           labeller = as_labeller(trait_labs, label_parsed)) +
+  labs(x = "Vegetation type", y = "Community weighted mean") +
   theme_classic() +
   theme(panel.spacing = unit(.0, "lines"),
         panel.border = element_rect(color = "black", fill = NA, size = 1),
         legend.position = "bottom",
         legend.margin = margin(t = -8),
+        legend.title = element_blank(),
         strip.background = element_rect(color = "black", size = 1),
         axis.text.x = element_text(angle = 25, hjust = 1))
 
-ggsave("3_output/1_figures/traits/bootstrapped_traits_2025.tif", height = 4, width = 5)
 ```
