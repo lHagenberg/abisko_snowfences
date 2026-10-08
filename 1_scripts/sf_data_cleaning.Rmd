@@ -415,6 +415,7 @@ rawdata %>%
 ```
 
 # macroclimate
+## Miellejokka (SITES)
 ```{r}
 #| label: import data
 clim_2019 <- read_csv("2_data/1_raw/clim/MJA_clim_2019.csv")
@@ -461,3 +462,4 @@ clim %>%
   )
 
 ```
+

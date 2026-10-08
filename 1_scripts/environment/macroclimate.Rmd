@@ -1,0 +1,41 @@
+---
+title: "macroclimate"
+author: "Liyenne"
+date: "2026-12-07"
+output: html_document
+knit: (function(input, ...) {
+    rmarkdown::render(
+      input,
+      output_dir = here::here("outputs")
+    )
+  })
+cache: false
+---
+
+# Setup
+## packages
+```{r}
+pkgs <- c(
+  # utilities:
+  "openxlsx",
+  "tidyverse",
+  "conflicted",
+  # modelling:
+  "vegan",
+  # plotting:
+  "ggh4x",
+  "ggrepel",
+  "ggpubr"
+)
+
+install.packages(pkgs[!pkgs %in% installed.packages()[, "Package"]])
+purrr::walk(pkgs, library, character.only = TRUE)
+rm(pkgs)
+```
+
+## data import
+```{r}
+
+
+
+```
