@@ -7,6 +7,7 @@ knit: (function(input, ...) {
     rmarkdown::render(
       input,
       output_dir = here::here("outputs")
+      knit_root_dir = here::here()
     )
   })
 cache: false 
@@ -242,6 +243,7 @@ traits_no_chem %>%
 ```{r}
 try_data <- rtry_import("2_data/1_raw/traits/try_data.txt")
 
+community <- read.csv("2_data/2_clean/sf_community.csv")
 community <- read.csv("2_data/2_clean/sf_community.csv")
 ```
 

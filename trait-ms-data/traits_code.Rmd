@@ -1,0 +1,943 @@
+---
+title: "traits code"
+author: "Liyenne"
+date: "2026-10-13"
+output: html_document
+knit: (function(input, ...) {
+    rmarkdown::render(
+      input,
+      output_dir = here::here("outputs")
+    )
+  })
+cache: false
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+# setup
+## packages
+```{r}
+
+pkgs <- c(
+  # data handling
+  "tidyverse",
+  "broom",
+  "purrr",
+  "psych",
+  "gt",
+  "gtExtras",
+  "MuMIn",
+  "myClim",
+
+  # modeling
+  "traitstrap",
+  "vegan",
+  "pairwiseAdonis",
+  "brms",
+  "bayestestR",
+  "tidybayes",
+  "pscl",
+  "glmmTMB",
+  "lme4",
+  "lmerTest",
+  "nlme",
+  "emmeans",
+
+  # diagnostics
+  "DHARMa",
+  "easystats",
+  "fitdistrplus",
+
+  # other
+  "openxlsx",
+  "conflicted"
+)
+
+install.packages(pkgs[!pkgs %in% installed.packages()[, "Package"]])
+purrr::walk(pkgs, library, character.only = TRUE)
+rm(pkgs)
+
+conflict_prefer("select", "dplyr")
+conflict_prefer("filter", "dplyr")
+
+```
+
+## data
+```{r}
+
+# full trait dataset (long format)
+traits_l <- read_csv("data/traits_l.csv") %>%
+  mutate(across(ID:trait, as.factor))
+
+# community composition data (l)
+community <- read_csv("data/sf_community.csv") %>% 
+  mutate(across(1:10, as.factor)) %>% 
+  filter_out(spec == "Rholap")
+
+# plot metadata
+plot_data <- readxl::read_excel("data/SF_plot_data_2025.xlsx") %>% 
+  select(plot:treatment)
+
+```
+
+# results
+## microclimate and soil
+```{r}
+#| label: import data
+
+envDat <- read_csv("data/enviromental_table.csv"); head(envDat, 10)
+
+tmpDat <- read_csv("data/soil_temperature.csv") |> 
+    select(-1) |> 
+    mutate(
+        date = ymd(datetime),
+        .before = locality_id
+    ); head(tmpDat, 10)
+
+```
+
+```{r}
+#| label: exploratory plots
+ 
+tmpDat |>
+  select(datetime, date, vegetation, plot, treatment, value) |>
+  pivot_wider(
+    id_cols = c(datetime, date, plot, vegetation),
+    names_from = "treatment",
+    values_from = "value"
+  ) |>
+mutate(diff = sf - ctl) |>
+  pivot_longer(
+    cols = c(sf:diff),
+    names_to = "treatment",
+    values_to = "value"
+  ) |>
+  group_by(date, vegetation, treatment) |>
+  summarise(
+    meanT = mean(value, na.rm = TRUE),
+    ciH = quantile(value, probs = 0.05, na.rm = TRUE),
+    ciL = quantile(value, probs = 0.95, na.rm = TRUE),
+  ) |>
+  ggplot() +
+  geom_line(aes(x = date, y = meanT, color = treatment)) +
+  geom_ribbon(
+    aes(x = date, ymax = ciH, ymin = ciL, fill = treatment),
+    alpha = 0.5
+  ) +
+  facet_wrap(~vegetation, nrow = 3)
+
+```
+
+### environmental comparisons
+```{r}
+#| label: check distribution
+
+dist <- fitdist(envDat$DJF, "norm")
+plot(dist)
+ 
+```
+
+```{r}
+#| label: data prep
+ 
+envDat_paired <- envDat |>
+  select(plot_id, everything(), -c(SWE_mm, avg_frost_season)) |>
+  pivot_longer(
+    cols = depth_cm:JJA,
+    names_to = "var",
+    values_to = "mean"
+  ) |>
+  pivot_wider(
+    names_from = treat,
+    values_from = mean
+  ) |>
+  group_by(veg, var, plot_id) |>
+  mutate(diff = SF - C)
+
+```
+
+#### snow depth
+```{r}
+#| label: paired t-test
+
+x <- envDat_paired |> # fen
+  filter(veg == "d" & var == "depth_cm")
+results <- t.test(x$diff) |> 
+  glance(fit); results
+
+x <- envDat_paired |> # heath
+  filter(veg == "e" & var == "depth_cm")
+results <- t.test(x$diff) |> 
+  glance(fit) |> 
+  bind_rows(results); results
+
+x <- envDat_paired |> # heath
+  filter(veg == "x" & var == "depth_cm")
+results <- t.test(x$diff) |> 
+  glance(fit) |> 
+  bind_rows(results); results
+
+results <- results |>
+  mutate(
+    veg = c("x", "e", "d"),
+    var = "depth_cm",
+    .before = estimate
+  )
+
+all_results <- results
+rm(results, x)
+
+```
+
+```{r}
+
+simulationOutput <- simulateResiduals(fittedModel = fit)
+plot(simulationOutput)
+testDispersion(simulationOutput); rm(simulationOutput)
+
+```
+
+#### winter temperature
+```{r}
+#| label: model tests
+ 
+x <- envDat_paired |> # fen
+  filter(veg == "d" & var == "DJF")
+results <- t.test(x$diff) |> 
+  glance(fit); results
+
+x <- envDat_paired |> # heath
+  filter(veg == "e" & var == "DJF")
+results <- t.test(x$diff) |> 
+  glance(fit) |> 
+  bind_rows(results); results
+
+x <- envDat_paired |> # heath
+  filter(veg == "x" & var == "DJF")
+results <- t.test(x$diff) |> 
+  glance(fit) |> 
+  bind_rows(results); results
+
+results <- results |>
+  mutate(
+    veg = c("x", "e", "d"),
+    var = "DJF",
+    .before = estimate
+  )
+
+all_results <- bind_rows(all_results, results)
+rm(results, x)
+
+```
+
+#### summer temperature
+```{r}
+#| label: model tests
+ 
+x <- envDat_paired |> # fen
+  filter(veg == "d" & var == "JJA")
+results <- t.test(x$diff) |> 
+  glance(fit); results
+
+x <- envDat_paired |> # heath
+  filter(veg == "e" & var == "JJA")
+results <- t.test(x$diff) |> 
+  glance(fit) |> 
+  bind_rows(results); results
+
+x <- envDat_paired |> # heath
+  filter(veg == "x" & var == "JJA")
+results <- t.test(x$diff) |> 
+  glance(fit) |> 
+  bind_rows(results); results
+
+results <- results |>
+  mutate(
+    veg = c("x", "e", "d"),
+    var = "JJA",
+    .before = estimate
+  )
+
+all_results <- bind_rows(all_results, results)
+rm(results, x)
+
+```
+
+#### growing season
+```{r}
+#| label: model tests
+
+x <- envDat_paired |> # fen
+  filter(veg == "d" & var == "avg_growing_season")
+results <- t.test(x$diff) |> 
+  glance(fit); results
+
+x <- envDat_paired |> # heath
+  filter(veg == "e" & var == "avg_growing_season")
+results <- t.test(x$diff) |> 
+  glance(fit) |> 
+  bind_rows(results); results
+
+x <- envDat_paired |> # heath
+  filter(veg == "x" & var == "avg_growing_season")
+results <- t.test(x$diff) |> 
+  glance(fit) |> 
+  bind_rows(results); results
+
+results <- results |>
+  mutate(
+    veg = c("x", "e", "d"),
+    var = "avg_growing_season",
+    .before = estimate
+  )
+
+all_results <- bind_rows(all_results, results)
+rm(results)
+
+```
+
+#### descriptives
+```{r}
+#| label: calculate means and sd
+means <- envDat |>
+  select(plot_id, everything(), -c(SWE_mm, avg_frost_season)) |>
+  pivot_longer(
+    cols = depth_cm:JJA,
+    names_to = "var",
+    values_to = "mean"
+  ) |>
+  pivot_wider(
+    names_from = treat,
+    values_from = mean
+  ) |>
+  group_by(veg, var, plot_id) |>
+  mutate(diff = SF - C) |>
+  group_by(veg, var) |>
+  summarise(
+    diff = mean(diff, na.rm = TRUE)
+  )
+
+sds <- envDat |>
+  select(plot_id, everything(), -c(SWE_mm, avg_frost_season)) |>
+  pivot_longer(
+    cols = depth_cm:JJA,
+    names_to = "var",
+    values_to = "mean"
+  ) |>
+  pivot_wider(
+    names_from = treat,
+    values_from = mean
+  ) |>
+  group_by(veg, var) |>
+  summarise(
+    sds = sd(diff, na.rm = TRUE)
+  )
+
+descriptives <- full_join(means, sds)
+rm(means, sds)
+
+```
+
+```{r}
+#| label: write results to csv
+
+all_results <- all_results |> 
+  arrange(veg) |> 
+  left_join(descriptives) |> 
+  select(veg, var, diff, sds, p.value, everything())
+
+write_csv(all_results, "output/environmentals_paired_ttest.csv")
+rm(all_results, descriptives)
+
+```
+
+
+## community composition
+### species abundances
+#### data prep
+```{r}
+#| label: per plot leaf bm
+ 
+leaf_bm <- community %>% 
+  filter(part == "leaf") %>%
+  na.omit() %>% 
+  group_by(plot, group) %>% 
+  mutate(biomass = biomass / 4 ) %>% # convert to g/m2
+  summarise(total_bm = sum(biomass)) %>% 
+  ungroup() %>% 
+  left_join(plot_data) %>% 
+  relocate(habitat:treatment, .after = plot)
+
+# subset lists 
+plot_bm_ls <- leaf_bm %>% 
+  # mutate(across(where(is.numeric),
+  #               ~ ifelse(.x == 0, 0.0001, .x))) %>% # replace 0 (for gamma)
+  pivot_wider(names_from = group, values_from = total_bm) %>% 
+  mutate(total_bm = rowSums(across(where(is.numeric)))) %>% 
+  group_split(habitat) %>%
+  set_names(unique(leaf_bm$habitat)) 
+
+plot_bm_ls[[2]]
+```
+
+#### model definition
+Statistics at a plot level with brms (bayesian statistics). Chosen due to low sample size
+```{r}
+#| label: brm function
+#| echo: false
+# options(brms.backend = NULL) <- NEVER PLAY WITH THIS AGAIN!
+fit_model <- function(d, growth_form = "growth_form", quiet = TRUE) {
+
+  hbt_name  <- unique(d$habitat)
+  # layer     <- unique(d$sample)
+
+  # -----------------------
+  # RAW SUMMARY
+  # -----------------------
+  raw_summary <- d %>%
+    
+    # mean and sd for each treatment
+    group_by(treatment) %>%
+    summarise(
+      raw_mean = mean(.data[[growth_form]], na.rm = TRUE),
+      raw_sd   = sd(.data[[growth_form]], na.rm = TRUE),
+      .groups = "drop"
+    ) %>%
+  
+    pivot_wider(
+      names_from = treatment,
+      values_from = c(raw_mean, raw_sd)
+    ) %>%
+    rename(
+      ctl_mean   = raw_mean_control, 
+      ctl_sd     = raw_sd_control,
+      sf_mean    = raw_mean_snowfence,
+      sf_sd      = raw_sd_snowfence,
+    )
+
+
+  # -----------------------
+  # MODEL FORMULA
+  # -----------------------
+  
+  # used to have varying growth_forms
+  formula <- as.formula(paste0(growth_form, " ~ treatment + (1 | site)"))
+
+  # -----------------------
+  # FIT MODEL
+  # -----------------------
+  model <- brm(
+    formula = formula,
+    data = d,
+    # family = gaussian(), # assume normal
+    # family = Gamma(link = "log"), # gamma distribution
+    # family = hurdle_gamma(),
+    family = hurdle_lognormal(), 
+    chains = 2, cores = 2, # rerun later with 4x4
+    iter = 8000, warmup = 2000, # increase to improve "convergence"
+    backend = "rstan",
+    control = list(adapt_delta = 0.95, max_treedepth = 15),
+    refresh = if (quiet) 0 else 100
+  )
+
+  # -----------------------
+  # DIAGNOSTICS
+  # -----------------------
+  
+  # summarise diagnoistics in one table
+  diag <- tibble(
+    habitat = hbt_name,
+    group = growth_form,
+    n_divergent = sum(model$fit@sim$sampler_diagnostics[, "divergent__"]),
+    max_Rhat     = max(summary(model)$fixed[, "Rhat"]),
+    min_bulk_ESS = min(summary(model)$fixed[, "Bulk_ESS"]),
+    min_tail_ESS = min(summary(model)$fixed[, "Tail_ESS"])
+  )
+
+  # -----------------------
+  # POSTERIOR DRAWS
+  # -----------------------
+  
+  # collect posteriors in one table
+  draws <- spread_draws(model, b_Intercept, b_treatmentsnowfence) %>%
+    mutate(
+      # control = b_Intercept,
+      # snowfence = b_Intercept + b_treatmentsnowfence
+      control = exp(b_Intercept), # in case of Gamma
+      snowfence = exp(b_Intercept + b_treatmentsnowfence)
+    )
+
+  posterior_long <- draws %>%
+    select(.draw, control, snowfence) %>%
+    pivot_longer(c(control, snowfence),
+                 names_to = "treatment",
+                 values_to = "value") %>%
+    mutate(
+      habitat = hbt_name,
+      group = growth_form
+    )
+
+  # -----------------------
+  # MARGINAL POSTERIOR MEANS (E[y])
+  # -----------------------
+  
+  # summarise predictions for plots
+  epred_summary <- posterior_long %>%
+    group_by(treatment, habitat, group) %>%
+    median_qi(value, .width = 0.95)
+
+
+  # -----------------------
+  # POSTERIOR SUMMARY TABLE
+  # -----------------------
+  
+  # collect summary of data
+  post_summary <- draws %>%
+    summarise(
+      post_mean_diff = mean(snowfence - control),
+      lower_cred     = quantile(snowfence - control, 0.025),
+      upper_cred     = quantile(snowfence - control, 0.975),
+      prob_increase  = mean(snowfence > control),
+      prob_decrease  = mean(snowfence < control),
+      bf             = prob_increase / prob_decrease
+    )
+  
+  # posterior difference vector
+  diff_vals <- draws$snowfence - draws$control
+
+  # Compute pd
+  pd_val   <- pd(diff_vals)$pd
+  
+  # compute ROPE
+  sd_diff <- sd(diff_vals)
+  rope_bounds <- c(-1, 1) * sd_diff
+  rope_val <- rope(diff_vals, range = rope_bounds)
+
+
+  # bind results
+  results <- bind_cols(raw_summary, post_summary) %>%
+    mutate(
+      habitat = hbt_name,
+      group = growth_form,
+      control   = sprintf("%.4f ± %.4f", ctl_mean, ctl_sd),
+      snowfence = sprintf("%.4f ± %.4f", sf_mean, sf_sd),
+      mean_diff = sprintf("%.4f", post_mean_diff),
+      CI_low        = sprintf("%.4f", lower_cred),
+      CI_high       = sprintf("%.4f", upper_cred),
+      pd = sprintf("%.3f",pd_val),
+      rope_pct = sprintf("%.4f", rope_val)
+    ) %>%
+    select(habitat, group, control, snowfence,
+           mean_diff, CI_low, CI_high, pd, rope_pct)
+
+  # -----------------------
+  # RETURN RESULTS
+  # -----------------------
+  list(
+    posterior_long = posterior_long,
+    epred_summary  = epred_summary,
+    diagnostics    = diag,
+    results        = results
+  )
+}
+```
+
+```{r}
+#| label: results function
+# -----------------------
+# SHOW RESULTS FUNCTIONS
+# -----------------------
+view_results <- function(all_results){
+  results <- bind_rows(
+  lapply(seq_along(all_results), function(i) {
+    all_results[[i]]$results %>% mutate(dataset = i)
+    })
+  )
+  View(results)
+}
+
+view_diagnostics <- function(all_results){
+  results <- bind_rows(
+  lapply(seq_along(all_results), function(i) {
+    all_results[[i]]$diagnostics %>% mutate(dataset = i)
+    })
+  )
+  View(results)
+}
+```
+
+#### run model
+```{r}
+#| label: biomass brms
+ 
+gr_frms <- colnames(plot_bm_ls[[1]][,sapply(plot_bm_ls[[1]],is.numeric)])
+brm_fit_ls <- list()
+
+for(gr_frm in gr_frms) {
+    fit_name <- paste0(gr_frm, "_fit")
+    
+    brm_fit_ls[[fit_name]] <- lapply(plot_bm_ls, function(d) {
+      fit_model(d, growth_form = gr_frm)
+    })
+}
+
+```
+
+#### export model output
+```{r}
+#| label: model statistics
+bm_brm_results <- map_dfr(names(brm_fit_ls), function(fit_name) {
+  map_dfr(brm_fit_ls[[fit_name]], function(habitat_result) {
+    habitat_result$results
+  }) 
+}) %>% arrange(habitat, group)
+
+# model diagnostics
+bm_brm_diagn <- map_dfr(names(brm_fit_ls), function(fit_name) {
+  map_dfr(brm_fit_ls[[fit_name]], function(habitat_result) {
+    habitat_result$diagnostics
+  }) 
+}) %>% arrange(habitat, group)
+
+# marginal posteriors
+bm_brm_est <- map_dfr(names(brm_fit_ls), function(fit_name) {
+  map_dfr(brm_fit_ls[[fit_name]], function(habitat_result) {
+    habitat_result$epred_summary
+  }) 
+}) %>% arrange(habitat, group)
+
+# model full posteriors
+bm_brm_post <- map_dfr(names(brm_fit_ls), function(fit_name) {
+  map_dfr(brm_fit_ls[[fit_name]], function(habitat_result) {
+    habitat_result$posterior_long
+  })
+})
+```
+
+```{r}
+#| label: model export
+# write results to excel file
+wb <- createWorkbook()
+addWorksheet(wb, "statistics")
+writeData(wb, "statistics", bm_brm_results); rm(bm_brm_results)
+
+addWorksheet(wb, "diagnostics")
+writeData(wb, "diagnostics", bm_brm_diagn); rm(bm_brm_diagn)
+
+addWorksheet(wb, "marginal_estimates")
+writeData(wb, "marginal_estimates", bm_brm_est); rm(bm_brm_est)
+
+addWorksheet(wb, "post_draws")
+writeData(wb, "post_draws", bm_brm_post); rm(bm_brm_post)
+
+# Save the workbook
+saveWorkbook(wb, "output/leafBM_lognrm_brm.xlsx", overwrite = TRUE); rm(wb)
+```
+
+
+
+## community weighted trait means
+```{r}
+# biomass model outputs
+biomass_models <- read_csv("output/biomass_models.csv") %>% 
+  filter(spec != "Rholap")
+
+```
+
+### bootstrapping trait data
+```{r}
+# get a vector of species with significant biomass pinpoint relationships
+sig_spec <- biomass_models %>% 
+  #filter(sig != is.na(spec)) %>% # filter species with enough values to model
+  #filter(sig == "*") %>% # filter species with significant models
+  distinct(spec) %>% 
+  pull(spec)
+```
+
+```{r}
+comm <- community %>% 
+  filter(part == "leaf") %>% 
+  select(!c(hits, part)) %>% 
+  drop_na(biomass)
+
+filled_traits_bm <- trait_fill(
+comm = comm, traits = traits_l,
+scale_hierarchy = c("habitat", "site", "treatment", "plot"),
+taxon_col = c("species", "genus", "family"), value_col = "trait_value",
+trait_col = "trait", abundance_col = "biomass", complete_only = TRUE, leaf_id = "ID"
+)
+autoplot(filled_traits_bm)
+
+trait_missing(filled_trait = filled_traits_bm, comm = community_biomass)
+
+boot_traits_bm <- trait_np_bootstrap(filled_traits = filled_traits_bm, nrep = 10, sample_size = 100)
+
+trait_summarise_boot_moments(boot_traits_bm)
+
+boot_traits_bm %>% 
+  select(plot, habitat, treatment, site, everything())
+
+```
+
+### analysis
+```{r}
+traits <- unique(boot_traits_bm$trait)
+model_list <- list()
+
+for(tr in traits) {
+  model_list[[tr]] <- glmmTMB(mean ~ treatment * habitat + (1 | site),
+                         dispformula = ~ treatment * habitat,
+                         family = gaussian(), 
+                         data = filter(boot_traits_bm, trait == tr))
+}
+
+# get model statistics (goodness of fit)
+model_fit <- map_dfr(names(model_list), function(tr) {
+  model <- model_list[[tr]]
+  
+  # Get R-squared
+   mod_stats <- glance(model) #%>%
+  #   mutate(significance = case_when(
+  #   p.value < 0.001 ~ "***",
+  #   p.value < 0.01 ~ "**",
+  #   p.value < 0.05 ~ "*",
+  #   p.value < 0.1 ~ ".",
+  #   TRUE ~ ""
+  # ))
+  
+  # Combine with species name
+  bind_cols(spec = tr, mod_stats)
+})
+
+# get hypothesis tests
+hyp_test <- map_dfr(names(model_list), function(tr) {
+  model <- model_list[[tr]]
+  
+  # Get model anovas
+  test <- car::Anova(model, type = "II") %>% 
+    tidy() %>% 
+    mutate(trait = tr) %>% 
+    dplyr::select(trait, everything()) %>% 
+    mutate(significance = case_when(
+    p.value < 0.001 ~ "***",
+    p.value < 0.01 ~ "**",
+    p.value < 0.05 ~ "*",
+    p.value < 0.1 ~ ".",
+    TRUE ~ ""
+  ))
+})
+
+# pairwise comparisons 
+pair_comps <- map_dfr(names(model_list), function(tr) {
+  model <- model_list[[tr]]
+  
+  # Get R-squared
+  emm <- emmeans(model, ~ treatment | habitat)
+  pair_comp <- pairs(emm, adjust = "tukey") %>%
+    as.data.frame() %>% 
+    mutate(trait = tr) %>% 
+    dplyr::select(trait, everything()) %>% 
+    mutate(significance = case_when(
+    p.value < 0.001 ~ "***",
+    p.value < 0.01 ~ "**",
+    p.value < 0.05 ~ "*",
+    p.value < 0.1 ~ ".",
+    TRUE ~ ""
+  ))
+})
+```
+
+```{r}
+# write results to excel file
+wb <- createWorkbook()
+addWorksheet(wb, "model_fit")
+writeData(wb, "model_fit", model_fit)
+
+addWorksheet(wb, "hypothesis_test")
+writeData(wb, "hypothesis_test", hyp_test)
+
+addWorksheet(wb, "pair_comparison")
+writeData(wb, "pair_comparison", pair_comps)
+
+# save the workbook
+saveworkbook(wb, "output/boot_traits_glmmtmb_final_results.xlsx", overwrite = true)
+
+write_csv(hyp_test, "output/esm_cwm_results.csv")
+```
+## variance partitioning 
+### calculations
+following Leps et al., 2011
+#### specific averages
+```{r}
+
+# use bootstrapped CWMs for specific averages
+specificAvg <- boot_traits_bm %>%
+  group_by(plot, trait) %>% 
+  summarise(mean = mean(mean)) %>% 
+  pivot_wider(names_from = trait, values_from = mean) %>% 
+  select(!c(dweight, fweight, leafa)) %>% 
+  mutate(var_type = "local")
+
+```
+
+#### fixed = landscape
+
+```{r}
+
+speciesTraits <- filled_traits_bm %>% 
+  group_by(spec_comm, trait) %>% 
+  summarise(trait_value = mean(trait_value)) %>% 
+  rename(spec = spec_comm) %>% 
+  pivot_wider(names_from = trait, values_from = trait_value)
+  
+fixedAvg <- community %>% 
+  filter(part == "leaf") %>% 
+  left_join(speciesTraits) %>% 
+  pivot_longer(c(CN_ratio:d15N, height, wC, wN), names_to = "trait", values_to = "trait_value") %>%
+  mutate(trait_value = trait_value * biomass) %>%
+  group_by(plot, trait) %>% 
+  summarise(biomass = sum(biomass, na.rm = TRUE), trait_value = sum(trait_value, na.rm = TRUE)) %>% 
+  mutate(trait_value = trait_value / biomass, var_type = "landscape") %>% 
+  pivot_wider(names_from = trait, values_from = trait_value)
+
+```
+```{r}
+
+tr <- specificAvg %>% # CWM local
+  select(!var_type) %>% 
+  column_to_rownames("plot") %>%
+  colnames()
+
+v <- c("turnover", "ITV", "covariation")
+varpart_r2 <- data.frame()
+
+for(t in 1:length(tr)) {
+  y <- specificAvg %>% # CWM local
+    select(!var_type) %>% 
+    column_to_rownames("plot") %>% 
+    select(all_of(t))
+  
+  x1 <- fixedAvg %>%  # CWM landscape
+    select(!c(var_type, biomass)) %>% 
+    column_to_rownames("plot") %>% 
+    relocate(tr) %>% 
+    select(all_of(t))
+  
+  x2 <- x1 - y # ITV
+    
+  mod <- varpart(y, x1, x2)
+  x <- mod[["part"]][["indfract"]] %>% 
+    slice_head(n = 3) %>% 
+    pull(Adj.R.squared) %>% 
+    data.frame(trait = tr[t], r2 = ., var_part = as.factor(v))
+  
+  if (nrow(varpart_r2) == 0) {
+      varpart_r2 <- x
+      } else {
+        varpart_r2 <- bind_rows(varpart_r2, x)
+      }
+  
+  rm(y, x1, x2, x) # cleaning up
+}
+
+write_csv(varpart_r2, "output/varpart_r2.csv")
+
+```
+
+#### fixed = habitat
+```{r}
+
+vegt <- c("fen", "heath", "ridge")
+fixedAvg_vegt <- data.frame()
+
+for(v in 1:length(vegt)) {
+  speciesTraits <- filled_traits_bm %>%
+  filter(habitat == vegt[v]) %>% 
+  group_by(spec_comm, trait) %>% 
+  summarise(trait_value = mean(trait_value)) %>% 
+  rename(spec = spec_comm) %>% 
+  pivot_wider(names_from = trait, values_from = trait_value)
+  
+x <- community %>% 
+  left_join(speciesTraits) %>%
+  filter(part == "leaf", 
+         habitat == vegt[v]) %>% 
+            pivot_longer(c(CN_ratio:d15N, height, wC, wN), names_to = "trait", values_to = "trait_value") %>%
+  mutate(trait_value = trait_value * biomass) %>%
+  group_by(plot, trait) %>% 
+  summarise(biomass = sum(biomass, na.rm = TRUE), trait_value = sum(trait_value, na.rm = TRUE)) %>% 
+  mutate(trait_value = trait_value / biomass, var_type = "landscape", habitat = vegt[v]) %>% 
+  pivot_wider(names_from = trait, values_from = trait_value)
+
+if (nrow(fixedAvg_vegt) == 0) {
+     fixedAvg_vegt <- x
+     } else {
+       fixedAvg_vegt <- bind_rows(fixedAvg_vegt, x)
+     }
+}
+
+rm(x, v, vegt)
+
+```
+
+```{r}
+
+tr <- specificAvg %>% # CWM local
+  select(!var_type) %>% 
+  column_to_rownames("plot") %>%
+  colnames()
+
+vt <- c("turnover", "ITV", "covariation")
+varpart_r2_vegt <- data.frame()
+
+vegt <- c("fen", "heath", "ridge")
+
+for(v in 1:length(vegt)) {
+  y_vegt <- specificAvg %>% 
+    mutate(habitat = as.factor(ifelse( # create habitat variable based on plot code
+    grepl('D', plot), 'fen', ifelse(
+      grepl('E', plot), 'heath', 'ridge'))
+    )) %>% 
+    filter(habitat == vegt[v]) %>% # CWM local
+    select(!var_type, habitat) %>% 
+    column_to_rownames("plot") 
+  
+  x1_vegt <- fixedAvg_vegt %>%  # CWM landscape
+    filter(habitat == vegt[v]) %>% 
+    select(!c(var_type, biomass, habitat)) %>% 
+    column_to_rownames("plot") %>% 
+    relocate(tr) 
+    
+   
+  for(t in 1:length(tr)) {
+    y <- y_vegt %>% 
+      select(all_of(t))
+    
+    x1 <- x1_vegt %>% 
+      select(all_of(t))
+    
+    x2 <- x1 - y # ITV
+      
+    mod <- varpart(y, x1, x2)
+    x <- mod[["part"]][["indfract"]] %>% 
+      slice_head(n = 3) %>% 
+      pull(Adj.R.squared) %>% 
+      data.frame(habitat = vegt[v], 
+                 trait = tr[t], 
+                 r2 = ., 
+                 var_part = as.factor(vt))
+    
+    if (nrow(varpart_r2_vegt) == 0) {
+        varpart_r2_vegt <- x
+        } else {
+          varpart_r2_vegt <- bind_rows(varpart_r2_vegt, x)
+        }
+  }
+  rm(y, y_vegt, x1, x1_vegt, x2, x) # cleaning up
+}
+
+write_csv(varpart_r2_vegt, "output/varpart_r2_vegt.csv")
+
+```

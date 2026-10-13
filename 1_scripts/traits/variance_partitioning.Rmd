@@ -1,5 +1,5 @@
 ---
-title: "species_adaptation"
+title: "variance partitioning"
 author: "Liyenne"
 date: "2025-10-22"
 output: html_document
@@ -18,6 +18,7 @@ knitr::opts_chunk$set(echo = TRUE)
 
 # Setup
 ```{r}
+
 pkgs <- c(
   "openxlsx",
   "tidyverse",
@@ -45,20 +46,25 @@ rm(pkgs)
 
 conflict_prefer("select", "dplyr")
 conflict_prefer("filter", "dplyr")
+
 ```
 
 # Data import
 ```{r}
+
 # taxonomic information
-spec_list <- read_csv("2_data/1_raw/community/2025/sf_vp_species_list.csv") %>% 
+speciesList <- read_csv("2_data/1_raw/community/2025/sf_vp_species_list.csv") %>% # vascular plant species list
   mutate(across(1:5, as.factor))
 
-plot_data <- read.xlsx("2_data/1_raw/community/2025/SF_plot_data_2025.xlsx") %>% 
+plotData <- read.xlsx("2_data/1_raw/community/2025/SF_plotData_2025.xlsx") %>% # plot meta data
   mutate(across(plot:treatment, as.factor)) %>% 
   select(plot:treatment)
+
 ```
 
 ```{r data import}
+#| label: data import
+
 traits_no_chem <- read_csv("2_data/2_clean/traits/traits_no_chem_w.csv") %>% 
   mutate(across(1:10, as.factor))
 
@@ -78,6 +84,7 @@ try_traits <- read_csv("2_data/2_clean/traits/try_traits.csv") %>%
 # community composition data (l)
 community <- read_csv("2_data/2_clean/sf_community.csv") %>% 
   mutate(across(1:10, as.factor))
+
 ```
 
 
@@ -86,15 +93,15 @@ community <- read_csv("2_data/2_clean/sf_community.csv") %>%
 ### CWM calculations
 #### fixed = landscape
 ```{r}
-spec_traits_bs <- read.csv("2_data/2_clean/traits/filled_traits_bmWeighted.csv") %>% 
+specTraits <- read.csv("2_data/2_clean/traits/filled_traits_bmWeighted.csv") %>% 
   group_by(spec_comm, trait) %>% 
   summarise(trait_value = mean(trait_value)) %>% 
   rename(spec = spec_comm) %>% 
   pivot_wider(names_from = trait, values_from = trait_value)
   
-fix_avg <- community %>% 
+fixedAvg <- community %>% 
   filter(part == "leaf") %>% 
-  left_join(spec_traits_bs) %>% 
+  left_join(specTraits) %>% 
   mutate(height = biomass * height, 
             LDMC = biomass * LDMC, 
             SLA = biomass * SLA, 
@@ -124,7 +131,7 @@ fix_avg <- community %>%
          var_type = "landscape")
 
 # use bootstrapped CWMs for specific averages
-spec_avg <- read.csv("2_data/2_clean/traits/bootstrapped_traits_bmWeighted.csv") %>% 
+speciesAvg <- read.csv("2_data/2_clean/traits/bootstrapped_traits_bmWeighted.csv") %>% 
   group_by(plot, trait) %>% 
   summarise(mean = mean(mean)) %>% 
   pivot_wider(names_from = trait, values_from = mean) %>% 
@@ -133,7 +140,7 @@ spec_avg <- read.csv("2_data/2_clean/traits/bootstrapped_traits_bmWeighted.csv")
 ```
 
 ```{r}
-ITV <- bind_rows(fix_avg, spec_avg) %>% 
+ITV <- bind_rows(fixedAvg, speciesAvg) %>% 
   select(!biomass) %>% 
   pivot_longer(cols = height:CN_ratio, names_to = "trait", values_to = "trait_value") %>% 
   pivot_wider(names_from = var_type, 
@@ -192,10 +199,10 @@ ITV_w %>%
 
 ```{r}
 hbt <- c("fen", "heath", "ridge")
-fix_avg_hbt <- data.frame()
+fixedAvg_hbt <- data.frame()
 
 for(h in 1:length(hbt)) {
-  spec_traits_bs <- read.csv("2_data/2_clean/traits/filled_traits_bmWeighted.csv") %>%
+  specTraits <- read.csv("2_data/2_clean/traits/filled_traits_bmWeighted.csv") %>%
   filter(habitat == hbt[h]) %>% 
   group_by(spec_comm, trait) %>% 
   summarise(trait_value = mean(trait_value)) %>% 
@@ -203,7 +210,7 @@ for(h in 1:length(hbt)) {
   pivot_wider(names_from = trait, values_from = trait_value)
   
 x <- community %>% 
-  left_join(spec_traits_bs) %>%
+  left_join(specTraits) %>%
   filter(part == "leaf", 
          habitat == hbt[h]) %>% 
   mutate(height = biomass * height, 
@@ -236,17 +243,17 @@ x <- community %>%
          CN_ratio = CN_ratio / biomass
          ) 
 
-if (nrow(fix_avg_hbt) == 0) {
-     fix_avg_hbt <- x
+if (nrow(fixedAvg_hbt) == 0) {
+     fixedAvg_hbt <- x
      } else {
-       fix_avg_hbt <- bind_rows(fix_avg_hbt, x)
+       fixedAvg_hbt <- bind_rows(fixedAvg_hbt, x)
      }
 }
 
 ```
 
 ```{r}
-ITV_hbt <- bind_rows(fix_avg_hbt, spec_avg) %>% 
+ITV_hbt <- bind_rows(fixedAvg_hbt, speciesAvg) %>% 
   select(!c(habitat, biomass)) %>% 
   pivot_longer(cols = height:CN_ratio, names_to = "trait", values_to = "trait_value") %>% 
   pivot_wider(names_from = var_type, 
@@ -291,7 +298,7 @@ ITV_hbt_w %>%
 ### model test
 ```{r}
 # traits are normally distributed it seems
-spec_avg %>% 
+speciesAvg %>% 
   pull(wC) %>% 
   fitdist("norm") %>% 
   plot()
@@ -725,11 +732,11 @@ var_prop %>%
 
 ### trait.flex
 ```{r}
-x <- spec_avg %>% 
+x <- speciesAvg %>% 
   select(plot, wC) %>% 
   rename(spec.avg = wC) 
 
-x <- fix_avg %>% 
+x <- fixedAvg %>% 
   select(wC) %>% 
   rename(fix.avg = wC) %>% 
   bind_cols(x, .) %>% 
@@ -747,11 +754,13 @@ x1[["RelSumSq"]]
 anova(ITV_models[["fen_CN_ratio_landscape"]])
 
 plot.trait.flex(x1, plot.covar=TRUE, use.percentage=T)
+
 ```
+
 ### varpart* 
 #### fixed = landscape
 ```{r}
-tr <- spec_avg %>% # CWM local
+tr <- speciesAvg %>% # CWM local
   select(!var_type) %>% 
   column_to_rownames("plot") %>%
   colnames()
@@ -760,12 +769,12 @@ v <- c("turnover", "ITV", "covariation")
 varpart_r2 <- data.frame()
 
 for(t in 1:length(tr)) {
-  y <- spec_avg %>% # CWM local
+  y <- speciesAvg %>% # CWM local
     select(!var_type) %>% 
     column_to_rownames("plot") %>% 
     select(all_of(t))
   
-  x1 <- fix_avg %>%  # CWM landscape
+  x1 <- fixedAvg %>%  # CWM landscape
     select(!c(var_type, biomass)) %>% 
     column_to_rownames("plot") %>% 
     relocate(tr) %>% 
@@ -799,7 +808,7 @@ names(trait_labs) <- c("height", "SLA", "LDMC", "wC", "wN", "CN_ratio", "d13C", 
 
 varpart_r2 %>% 
   filter(r2 >= 0) %>%
-  ggplot(aes(x = trait, y = r2, fill = var_part))
+  ggplot(aes(x = trait, y = r2, fill = var_part)) +
   geom_col(position = "fill") + 
   scale_x_discrete(labels = parse(text = trait_labs)) + 
   scale_y_continuous(expand = c(0,0)) + 
@@ -813,7 +822,7 @@ varpart_r2 %>%
 
 #### fixed = habitat
 ```{r}
-tr <- spec_avg %>% # CWM local
+tr <- speciesAvg %>% # CWM local
   select(!var_type) %>% 
   column_to_rownames("plot") %>%
   colnames()
@@ -824,7 +833,7 @@ varpart_r2_hbt <- data.frame()
 hbt <- c("fen", "heath", "ridge")
 
 for(h in 1:length(hbt)) {
-  y_hbt <- spec_avg %>% 
+  y_hbt <- speciesAvg %>% 
     mutate(habitat = as.factor(ifelse( # create habitat variable based on plot code
     grepl('D', plot), 'fen', ifelse(
       grepl('E', plot), 'heath', 'ridge'))
@@ -833,7 +842,7 @@ for(h in 1:length(hbt)) {
     select(!var_type, habitat) %>% 
     column_to_rownames("plot") 
   
-  x1_hbt <- fix_avg_hbt %>%  # CWM landscape
+  x1_hbt <- fixedAvg_hbt %>%  # CWM landscape
     filter(habitat == hbt[h]) %>% 
     select(!c(var_type, biomass, habitat)) %>% 
     column_to_rownames("plot") %>% 
@@ -869,9 +878,11 @@ for(h in 1:length(hbt)) {
 }
 
 write.csv(varpart_r2_hbt, "3_output/2_statistics/traits/varpart_r2_hbt.csv")
+
 ```
 
 ```{r}
+
 varpart_r2_hbt <- varpart_r2_hbt %>% mutate(trait = factor(trait, levels = c("height", "SLA", "LDMC", "CN_ratio", "wC", "wN", "d13C", "d15N")), var_part = factor(var_part, levels = c("ITV", "covariation", "turnover")))
 
 trait_labs <- c("Plant~height", "SLA", "LDMC", "C:N~ratio", "'%'~C", "'%'~N", "delta^13*C", "delta^15*N")
@@ -901,7 +912,7 @@ varpart_r2_hbt %>%
 ```{r}
 try_traits <- try_traits %>% 
   mutate(treatment = "global") %>% 
-  left_join(spec_list) %>% 
+  left_join(speciesList) %>% 
   mutate(across(c(1:3, 5, 6), as.factor))
 
 all_traits <- bind_rows(try_traits, traits_l)
@@ -961,6 +972,7 @@ emmeans(fit1, pairwise ~ treatment) %>%
 ```
 
 ```{r}
+
 # model with covariate adjustment
 fit2 <- lm(trait_value ~ treatment * habitat, data = filter(traits_l, spec == "Empnig" & trait == "height"))
 
@@ -970,22 +982,25 @@ car::Anova(fit2, type = "II")
 glance(fit2)
 
 AIC(fit1, fit2)
+
 ```
 
 ```{r trait model diagnostics}
+
 sim_resid <- simulateResiduals(fittedModel = fit1)
 plot(sim_resid)
 testDispersion(sim_resid); rm(sim_resid)
 
 check_singularity(fit1, tolerance = 1e-05)
 
-
 x <- check_collinearity(fit1)
 plot(x); rm(x)
+
 ```
 
 ### model loop
 ```{r}
+
 # exclude species with insufficient data
 model_sp_traits <- all_traits %>% 
   group_by(group, trait) %>% 
@@ -1000,6 +1015,7 @@ group_trait_grid <- expand_grid(group = gr, trait = tr) %>%
   as.data.frame()
 model_list <- list()
 i <- 1
+
 ```
 
 ```{r}

@@ -60,6 +60,7 @@ traits <- read_csv("2_data/2_clean/traits/traits_w.csv") %>%
 
 traits_l <- read_csv("2_data/2_clean/traits/traits_l.csv") %>%
   mutate(across(ID:trait, as.factor))
+
 ```
 
 ```{r}
