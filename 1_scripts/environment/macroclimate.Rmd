@@ -36,6 +36,26 @@ rm(pkgs)
 ## data import
 ```{r}
 
+airtemp <- read_csv2("2_data/2_clean/clim/Abisko_airtemp_h_1985_2026.csv") %>% 
+    mutate(year = year(date), month = month(date), airtemp = as.numeric(airtemp))
+precip <- read_csv2("2_data/2_clean/clim/Abisko_precip_h_1985_2026.csv") %>% 
+    mutate(year = year(date), month = month(date), precipitation = as.numeric(precipitation))
 
+```
+
+
+```{r}
+airtemp %>%
+      group_by(year, month) %>%
+      summarize(
+        ciH = quantile(airtemp, probs = 0.05, na.rm = TRUE),
+        ciL = quantile(airtemp, probs = 0.95, na.rm = TRUE),
+        airtemp = mean(airtemp)
+      ) %>% 
+ggplot() +
+  geom_line(
+    data = ,
+    aes(x = year, y = airtemp)
+  )
 
 ```
