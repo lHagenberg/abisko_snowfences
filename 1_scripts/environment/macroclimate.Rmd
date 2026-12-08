@@ -36,26 +36,96 @@ rm(pkgs)
 ## data import
 ```{r}
 
-airtemp <- read_csv2("2_data/2_clean/clim/Abisko_airtemp_h_1985_2026.csv") %>% 
-    mutate(year = year(date), month = month(date), airtemp = as.numeric(airtemp))
-precip <- read_csv2("2_data/2_clean/clim/Abisko_precip_h_1985_2026.csv") %>% 
-    mutate(year = year(date), month = month(date), precipitation = as.numeric(precipitation))
+airtemp_auto <- read_csv2("2_data/1_raw/clim/abisko_historical_t.csv")
+airtemp <- read_csv("2_data/1_raw/clim/abisko_auto_historical_t.csv")
+
+precip_auto <- read_csv("2_data/1_raw/clim/abisko_auto_historical_p.csv")
+precip <- read_csv2("2_data/1_raw/clim/abisko_historical_p.csv")
+
+```
+
+### data cleaning
+```{r}
+
+macroclim <- left_join(
+  bind_rows(
+    precip %>%
+      mutate(precipitation = as.numeric(precipitation)) %>%
+      select(date, precipitation) %>%
+      filter(as_date(date) < as_date("2019-02-18")),
+    precip_auto %>%
+      group_by(date) %>%
+      summarise(precipitation = sum(precipitation)) %>%
+      filter(as_date(date) >= as_date("2018-11-30")),
+  ),
+  bind_rows(
+    airtemp_auto %>%
+      mutate(airtemp = as.numeric(airtemp)) %>%
+      group_by(date) %>%
+      summarise(
+        mean_airtemp = mean(airtemp),
+        max_airtemp = max(airtemp),
+        min_airtemp = min(airtemp),
+      ) %>%
+      filter(as_date(date) < as_date("2018-11-30")),
+    airtemp %>%
+      select(date, airtemp) %>%
+      group_by(date) %>%
+      summarise(
+        mean_airtemp = mean(airtemp),
+        med_airtemp = median(airtemp),
+        max_airtemp = max(airtemp),
+        min_airtemp = min(airtemp),
+      ) %>%
+      filter(as_date(date) >= as_date("2018-11-30")),
+  )
+) %>% 
+  mutate(
+    year = year(date),
+    month = month(date),
+    .after = "date"
+  )
+
+#write_csv(macroclim, "2_data/2_clean/clim/abisko_macroclim.csv")
 
 ```
 
 
+
 ```{r}
-airtemp %>%
-      group_by(year, month) %>%
-      summarize(
-        ciH = quantile(airtemp, probs = 0.05, na.rm = TRUE),
-        ciL = quantile(airtemp, probs = 0.95, na.rm = TRUE),
-        airtemp = mean(airtemp)
-      ) %>% 
-ggplot() +
-  geom_line(
-    data = ,
-    aes(x = year, y = airtemp)
-  )
+
+macroclim %>%
+  filter(year < 2026) %>% # exclude 2026
+  group_by(year, month) %>%
+  summarize(
+    airtemp = mean(mean_airtemp)
+  ) %>%
+  ggplot(aes(x = year, y = airtemp)) +
+  geom_line() +
+  geom_smooth() +
+  facet_wrap(~month)
+
+macroclim %>%
+  filter(year < 2026) %>% # exclude 2026
+  group_by(year, month) %>%
+  summarize(
+    precipitation = sum(precipitation)
+  ) %>%
+  ggplot(aes(x = year, y = precipitation)) +
+  geom_line() +
+  geom_smooth() +
+  facet_wrap(~month)
+
+macroclim %>% # snow
+  filter(year < 2026) %>% # exclude 2026
+  filter(max_airtemp < 0) %>% # get freezing days
+  group_by(year, month) %>%
+  summarize(
+    precipitation = sum(precipitation)
+  ) %>%
+  ggplot(aes(x = year, y = precipitation)) +
+  geom_line() +
+  geom_smooth() +
+  facet_wrap(~month)
 
 ```
