@@ -21,10 +21,15 @@ knitr::opts_chunk$set(echo = TRUE)
 
 ```{r}
 #| label: load packages
-pkgs <- c("tidyverse", "rtry", "osfr")
+#| 
+pkgs <- c("tidyverse", "magrittr", "rtry", "osfr", "WorldFlora")
 
 #install.packages(pkgs[!pkgs %in% installed.packages()[, "Package"]])
 purrr::walk(pkgs, library, character.only = TRUE)
+
+pak::pkg_install("ecoinfor/U.Taxonstand")
+library(U.Taxonstand)
+
 ```
 
 ```{r}
@@ -33,9 +38,9 @@ rawData <- osf_retrieve_node("xw3hy")
 ```
 
 # data cleaning
-
 ## pinpoint data
-
+### vascular plants
+#### pinpoint 2025
 ```{r read data}
 #| label: read data
 vp_l <- readxl::read_excel("2_data/1_raw/community/2025/SF_pinpoint_2025.xlsx", sheet = "VP") %>% 
@@ -67,10 +72,7 @@ vp_l <- vp_l %>%
 
 vp_l %>% 
   head(10)
-```
 
-```{r}
-#| label: write and upload to osf
 vp_l %>% 
   write_csv("2_data/2_clean/pinpoint/vp_pp_2025_l.csv")
 
@@ -79,6 +81,7 @@ rawdata %>%
   filter(name == "clean") %>%
   osf_mkdir("pinpoint") %>% 
   osf_upload("2_data/2_clean/pinpoint/vp_pp_2025_l.csv")
+
 ```
 
 ```{r}
@@ -120,8 +123,110 @@ rawData %>%
   osf_upload("2_data/2_clean/plot_stats_veg_2025.csv")
 ```
 
-## trait data
+#### historical
+```{r}
+historicalD <- readxl::read_excel("2_data/1_raw/community/sf_historical_d.xlsx") %>%
+  rename("plot" = "...1", "year" = "Year") %>% 
+  pivot_longer(cols = !plot:year, names_to = "species", values_to = "hits") %>% 
+  na.omit()
 
+historicalE <- readxl::read_excel("2_data/1_raw/community/sf_historical_e.xlsx") %>%
+  rename("plot" = "...1", "year" = "Year") %>% 
+  pivot_longer(cols = !plot:year, names_to = "species", values_to = "hits") %>% 
+  na.omit()
+
+historicalX <- readxl::read_excel("2_data/1_raw/community/sf_historical_x.xlsx", sheet = "VP") %>%
+  rename("plot" = "...1", "year" = "Year") %>% 
+  pivot_longer(cols = !plot:year, names_to = "species", values_to = "hits") #%>% 
+  na.omit()
+
+historical <- bind_rows(historicalD, historicalE, historicalX)
+```
+
+```{r}
+
+historicalX %>% 
+  filter_out(species %in% vp_l$species) %>% 
+  distinct(species) %>% 
+  pull()
+
+```
+
+### cryptogams
+```{r}
+
+cryp_l <- readxl::read_excel("2_data/1_raw/community/2025/SF_pinpoint_2025.xlsx", sheet = "Gr") %>% 
+  pivot_longer(!species, names_to = "plot", values_to = "hits") %>% 
+  na.omit()
+
+```
+
+### merge 2025 and historical data
+```{r}
+
+bind_rows(
+  historical,
+  vp_l %>% 
+    mutate(year = 2025, .after = plot) %>% 
+    select(plot, year, species, hits)
+)
+
+```
+
+### harmonize species names
+```{r}
+
+vp_l %>% 
+  group_by(plot, species) %>% 
+  summarise(hits = sum(hits))
+
+vp_l <- vp_l %>% # change names in try dataset
+   mutate(
+    species = recode_values(
+       species,
+       "Empetrum nigrum (brown)" ~ "Empdead",
+       "Empetrum nigrum (gray)" ~ "Empdead",
+       "Arctous alpina" ~ "Arctostaphylos alpinus",
+       "Phylodoce caerulea" ~ "Phyllodoce caerulea",
+       default = species
+     )
+   )
+
+```
+
+```{r}
+
+spec <- historicalX %>% 
+  distinct(species) %>% 
+  mutate(genus = word(species, 1), epithet = word(species, 2)) %>%
+  rename("Name" = "species")
+
+WFO.remember("2_data/2_clean/classification.csv")
+
+renames <- c(
+  "Name" = "scientificName",
+  "Author" = "scientificNameAuthorship"
+)
+WFO.data %<>% 
+  rename(all_of(renames)); rm(renames)
+
+spec.WFO <- nameMatch(spList = spec, spSource = WFO.data)
+spec.WFO %<>% 
+  rename(
+    "species" = "Submitted_Name", 
+    "species_WFO" = "Name_in_database" 
+  ) %>% 
+    select(species, species_WFO, Family)
+
+spec.WFO %>% # check name corrections
+  filter(species != species_WFO) %>% 
+  select(species, species_WFO) %>% 
+  distinct()
+
+```
+
+
+## trait data
 ```{r}
 # taxonomic information
 spec_list <- read_csv("2_data/1_raw/community/2025/sf_vp_species_list.csv") %>% 
@@ -314,6 +419,44 @@ rawData %>%
   osf_upload("2_data/2_clean/traits/try_traits.csv")
 ```
 
+### TRY mycorrhizal associations
+```{r}
+
+#| label: data import
+try_myco <- rtry_import("2_data/1_raw/traits/try_myco_association.txt")
+community <- read.csv("2_data/2_clean/sf_community.csv")
+
+```
+
+```{r}
+#| label: wrangling
+try_summary <- try_myco %>%
+  rtry_explore(TraitName, SpeciesName)
+
+myco_data <- try_myco %>%
+  #rtry_exclude(ErrorRisk >= 3, baseOn = ObsDataID) %>% # exclude outliers according to error risk
+  #rtry_select_row(complete.cases(TraitID) & complete.cases(StdValue)) %>%
+  rtry_select_col(
+    ObservationID,
+    AccSpeciesID,
+    SpeciesName,
+    TraitID,
+    TraitName,
+    OrigValueStr,
+    Reference
+  ) %>% # remove anciliary data
+  filter(TraitName == "Mycorrhiza type") %>% 
+  distinct(SpeciesName, OrigValueStr
+)
+
+```
+
+```{r}
+
+
+
+```
+
 # soil data
 
 ## soil chem comp
@@ -372,12 +515,13 @@ rawData %>%
 ```
 
 ## soil temp
-
+### Tomst 
 ```{r}
 #| label: pull data from osf
-if (!file.exists("2_data/1_raw/clim/seasonal_soil_temperatures.csv")) {
+
+if (!file.exists("2_data/1_raw/clim/tomst_soil_temp.csv")) {
   if (!dir.exists("2_data/1_raw/clim")) {
-    dir.create("2_data/1_raw/clim", recursive = TRUE)
+    dir.create("2_data/1_raw/clim", recursive = true)
  }
 
   rawData %>%
@@ -386,8 +530,29 @@ if (!file.exists("2_data/1_raw/clim/seasonal_soil_temperatures.csv")) {
     osf_ls_files() %>%
     filter(name == "clim") %>%
     osf_ls_files() %>%
+    osf_download("2_data/1_raw/clim", conflicts = "overwrite")
+}
+
+```
+
+### seasonal temperatures
+```{r}
+#| label: pull data from osf
+ 
+if (!file.exists("2_data/1_raw/clim/seasonal_soil_temperatures.csv")) {
+  if (!dir.exists("2_data/1_raw/clim")) {
+    dir.create("2_data/1_raw/clim", recursive = true)
+ }
+
+  rawdata %>%
+    osf_ls_files() %>%
+    filter(name == "raw") %>%
+    osf_ls_files() %>%
+    filter(name == "clim") %>%
+    osf_ls_files() %>%
     osf_download("2_data/1_raw/clim")
 }
+
 ```
 
 ```{r}

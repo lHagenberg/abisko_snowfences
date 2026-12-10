@@ -9,7 +9,7 @@ knit: (function(input, ...) {
       output_dir = here::here("outputs")
     )
   })
-cache: no
+cache: false
 ---
 
 ```{r setup, include=FALSE}

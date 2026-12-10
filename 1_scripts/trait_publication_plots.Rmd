@@ -40,6 +40,22 @@ conflict_prefer("select", "dplyr")
 conflict_prefer("filter", "dplyr")
 ```
 
+```{r}
+#| label: set plot theme
+
+theme_set(
+  theme_classic() +
+  theme(
+    legend.position = "bottom",
+    legend.margin = margin(t = -8),
+    panel.border = element_rect(color = "black", fill = NA, linewidth = 1),
+    strip.text.x = element_blank(),
+    strip.text.y = element_blank()
+  )
+)
+
+```
+
 # main
 ## Fig 2. community composition
 ```{r}
@@ -393,6 +409,31 @@ bm_bars_alt <- ggarrange(
 )
 bm_bars_alt
 ```
+pb <- community %>%
+  filter(!is.na(group), part == "leaf") %>%
+  mutate(group = factor(group, levels = rev(c("eS", "dS", "G", "F")))) %>%
+  ggplot(aes(x = treatment, y = biomass, fill = group)) +
+  geom_col() +
+  facet_wrap(~habitat) +
+  scale_fill_manual(
+    values = rev(c("#667c13", "#41532d", "#a3a351", "#6a9174")),
+    labels = c(
+      "F" = "forbs",
+      "G" = "graminoids",
+      "dS" = "decid. shrubs",
+      "eS" = "evergr. shrubs"
+    )
+  ) +
+  scale_y_continuous(expand = expansion(mult = c(0, .1))) +
+  labs(y = "Leaf biomass (g dry weight)", x = "Treatment") +
+  theme(
+    legend.title = element_blank(),
+    axis.text.x = element_text(angle = 25, hjust = 1),
+  ) +
+  guides(fill = guide_legend(reverse = TRUE, nrow = 2))
+pb
+```
+
 ```{r NMDS plot (country), echo = FALSE}
 #| label: export figure
 # original plot
@@ -658,7 +699,109 @@ ggsave("3_output/1_figures/publication_ready/trait_means.tif", height = 4, width
 ```
 
 # ESM
-## Fig s1. biomass brms
+## Fig s1. soil temperature
+```{r}
+#| label: import data
+
+
+tmpDat <- read_csv("2_data/1_raw/clim/soil_temperature.csv") |> 
+    select(-1) |> 
+    mutate(
+        date = ymd(datetime),
+        .before = locality_id
+    ); head(tmpDat, 10)
+
+mc_read_data()
+
+```
+
+```{r}
+#| label: exploratory plots
+# facet labels
+hbt_labs <- data.frame(
+  hbt_labs = c("Fens", "Heaths", "Ridges"),
+  vegetation = c("d", "e", "x"),
+  meanT = c(15, 12, 18)
+)
+
+tmpDat |>
+  select(datetime, date, vegetation, plot, treatment, value) |>
+  pivot_wider(
+    id_cols = c(datetime, date, plot, vegetation),
+    names_from = "treatment",
+    values_from = "value"
+  ) |>
+  mutate(diff = sf - ctl) |>
+  pivot_longer(
+    cols = c(sf:diff),
+    names_to = "treatment",
+    values_to = "value"
+  ) |>
+  group_by(date, vegetation, treatment) |>
+  summarise(
+    meanT = mean(value, na.rm = TRUE),
+    ciH = quantile(value, probs = 0.05, na.rm = TRUE),
+    ciL = quantile(value, probs = 0.95, na.rm = TRUE),
+  ) |>
+  ggplot() +
+  geom_hline(yintercept = 0, alpha = 0.5) +
+  geom_line(aes(x = date, y = meanT, color = treatment)) +
+  geom_ribbon(
+    aes(x = date, ymax = ciH, ymin = ciL, fill = treatment),
+    alpha = 0.3
+  ) +
+  geom_text(
+    data = hbt_labs,
+    label = hbt_labs$hbt_labs,
+    x = ymd(20220101),
+    y = hbt_labs$meanT,
+    fontface = "bold"
+  ) +
+  scale_color_manual(
+    values = c("#999999", "black", "#4da6ff"),
+    labels = c(
+      "ctl" = "Control",
+      "sf" = "Snowfence",
+      "diff" = "Difference (SF - CTL)"
+    )
+  ) +
+  scale_fill_manual(
+    values = c("#999999", "black", "#4da6ff"),
+    labels = c(
+      "ctl" = "Control",
+      "sf" = "Snowfence",
+      "diff" = "Difference (SF - CTL)"
+    )
+  ) +
+  labs(
+    y = expression( Soil ~ Temperature ~ (degree * C)),
+   x = "Date" 
+  ) +
+  facet_grid2(
+    rows = vars(vegetation),
+    scales = "free_y",
+    independent = "y"
+  ) +
+  theme(
+    legend.title = element_blank()
+  )
+
+```
+
+```{r}
+#| label: write figure
+
+ggsave(
+  #"3_output/1_figures/publication_ready/esm_soil_temp.tif",
+  "3_output/1_figures/publication_ready/esm_soil_temp.png",
+  height = 5,
+  width = 4
+)
+
+```
+
+
+## Fig s2. biomass brms
 
 ```{r}
 #| label: export brms results for ESM

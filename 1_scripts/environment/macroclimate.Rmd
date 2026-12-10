@@ -31,6 +31,9 @@ pkgs <- c(
 install.packages(pkgs[!pkgs %in% installed.packages()[, "Package"]])
 purrr::walk(pkgs, library, character.only = TRUE)
 rm(pkgs)
+
+conflicts_prefer(dplyr::filter)
+
 ```
 
 ## data import
@@ -86,7 +89,7 @@ macroclim <- left_join(
     .after = "date"
   )
 
-#write_csv(macroclim, "2_data/2_clean/clim/abisko_macroclim.csv")
+write_csv(macroclim, "2_data/2_clean/clim/abisko_macroclim.csv")
 
 ```
 
