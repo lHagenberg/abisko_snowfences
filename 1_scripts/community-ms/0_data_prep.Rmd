@@ -21,14 +21,17 @@ knitr::opts_chunk$set(echo = TRUE)
 
 ```{r}
 #| label: load packages
-#| 
+
+{
 pkgs <- c("tidyverse", "magrittr", "rtry", "osfr", "WorldFlora")
 
 #install.packages(pkgs[!pkgs %in% installed.packages()[, "Package"]])
 purrr::walk(pkgs, library, character.only = TRUE)
+rm(pkgs)
 
 pak::pkg_install("ecoinfor/U.Taxonstand")
 library(U.Taxonstand)
+}
 
 ```
 
@@ -72,23 +75,35 @@ historicalX <- readxl::read_excel("2_data/1_raw/community/sf_historical_x.xlsx",
   na.omit()
 
 historical <- bind_rows(historicalD, historicalE, historicalX)
+rm(historicalD, historicalE, historicalX)
+
 ```
 
 ```{r}
+#| label: compare species between datasets
 
 historicalX %>% 
   filter_out(species %in% vp25$species) %>% 
   distinct(species) %>% 
   pull()
 
+vp25 %>% 
+  #filter_out(species %in% historicalX$species) %>% 
+  distinct(species) %>% 
+  pull()
+
+```
+
+```{r}
+
+# TODO: merge historical and 2025 data
+vp_full <- bind_rows(historical, vp25)
+write_csv(vp_full, "2_data/2_clean/pinpoint/vp_full.csv")
+
 ```
 
 ### harmonize species
 ```{r}
-
-vp25 %>% 
-  group_by(plot, species) %>% 
-  summarise(hits = sum(hits))
 
 vp25 <- vp25 %>% # change names in try dataset
    mutate(
@@ -104,7 +119,7 @@ vp25 <- vp25 %>% # change names in try dataset
 
 ```
 
-### create vp species list
+### create species list
 ```{r}
 
 # TODO: get taxonomical info from WFO
@@ -153,12 +168,17 @@ spec <- historicalX %>%
 
 WFO.remember("2_data/2_clean/classification.csv")
 
-renames <- c(
-  "Name" = "scientificName",
-  "Author" = "scientificNameAuthorship"
-)
-WFO.data %<>% 
-  rename(all_of(renames)); rm(renames)
+{
+  renames <- c(
+    "Name" = "scientificName",
+    "Author" = "scientificNameAuthorship"
+  )
+
+  WFO.data %<>%
+    rename(all_of(renames))
+
+  rm(renames)
+}
 
 spec.WFO <- nameMatch(spList = spec, spSource = WFO.data)
 spec.WFO %<>% 
