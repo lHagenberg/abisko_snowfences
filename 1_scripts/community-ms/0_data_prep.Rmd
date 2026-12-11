@@ -1,0 +1,678 @@
+---
+title: "0_data_prep"
+author: "Liyenne"
+date: "2025-09-22"
+output: html_document
+knit: (function(input, ...) {
+    rmarkdown::render(
+      input,
+      output_dir = here::here("outputs")
+      knit_root_dir = here::here()
+    )
+  })
+cache: false 
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+# setup
+
+```{r}
+#| label: load packages
+#| 
+pkgs <- c("tidyverse", "magrittr", "rtry", "osfr", "WorldFlora")
+
+#install.packages(pkgs[!pkgs %in% installed.packages()[, "Package"]])
+purrr::walk(pkgs, library, character.only = TRUE)
+
+pak::pkg_install("ecoinfor/U.Taxonstand")
+library(U.Taxonstand)
+
+```
+
+```{r}
+#| label: connect to OSF
+rawData <- osf_retrieve_node("xw3hy")  
+```
+
+# pinpoint data
+## vascular plants
+```{r read data}
+#| label: 
+ 
+vp25 <- readxl::read_excel("2_data/1_raw/community/2025/SF_pinpoint_2025.xlsx", sheet = "VP") %>% 
+  slice(1:(n() - 4)) %>% 
+  pivot_longer(-c(part, species) ,names_to = "plot", values_to = "hits") %>% 
+  na.omit() %>% 
+  group_by(species, plot) %>% # sum leaf and stem hits for each species
+  summarise(hits = sum(hits)) %>% 
+  mutate(year = 2025, .after = "plot") %>% 
+  select(plot, year, species, hits)
+
+```
+
+```{r}
+#| label: historical data
+ 
+historicalD <- readxl::read_excel("2_data/1_raw/community/sf_historical_d.xlsx") %>%
+  rename("plot" = "...1", "year" = "Year") %>% 
+  pivot_longer(cols = !plot:year, names_to = "species", values_to = "hits") %>% 
+  na.omit()
+
+historicalE <- readxl::read_excel("2_data/1_raw/community/sf_historical_e.xlsx") %>%
+  rename("plot" = "...1", "year" = "Year") %>% 
+  pivot_longer(cols = !plot:year, names_to = "species", values_to = "hits") %>% 
+  na.omit()
+
+historicalX <- readxl::read_excel("2_data/1_raw/community/sf_historical_x.xlsx", sheet = "VP") %>%
+  rename("plot" = "...1", "year" = "Year") %>% 
+  pivot_longer(cols = !plot:year, names_to = "species", values_to = "hits") #%>% 
+  na.omit()
+
+historical <- bind_rows(historicalD, historicalE, historicalX)
+```
+
+```{r}
+
+historicalX %>% 
+  filter_out(species %in% vp25$species) %>% 
+  distinct(species) %>% 
+  pull()
+
+```
+
+### harmonize species
+```{r}
+
+vp25 %>% 
+  group_by(plot, species) %>% 
+  summarise(hits = sum(hits))
+
+vp25 <- vp25 %>% # change names in try dataset
+   mutate(
+    species = recode_values(
+       species,
+       "Empetrum nigrum (brown)" ~ "Empdead",
+       "Empetrum nigrum (gray)" ~ "Empdead",
+       "Arctous alpina" ~ "Arctostaphylos alpinus",
+       "Phylodoce caerulea" ~ "Phyllodoce caerulea",
+       default = species
+     )
+   )
+
+```
+
+### create vp species list
+```{r}
+
+# TODO: get taxonomical info from WFO
+# TODO: get functional group from nordictrait data
+
+```
+
+```{r}
+
+
+
+```
+
+## cryptogams
+```{r}
+
+cryp_l <- readxl::read_excel("2_data/1_raw/community/2025/SF_pinpoint_2025.xlsx", sheet = "Gr") %>% 
+  pivot_longer(!species, names_to = "plot", values_to = "hits") %>% 
+  na.omit()
+
+#TODO: use field photos to identify species
+
+```
+
+### merge 2025 and historical data
+```{r}
+
+bind_rows(
+  historical,
+  vp_l %>% 
+    mutate(year = 2025, .after = plot) %>% 
+    select(plot, year, species, hits)
+)
+
+```
+
+### harmonize species names
+
+
+```{r}
+
+spec <- historicalX %>% 
+  distinct(species) %>% 
+  mutate(genus = word(species, 1), epithet = word(species, 2)) %>%
+  rename("Name" = "species")
+
+WFO.remember("2_data/2_clean/classification.csv")
+
+renames <- c(
+  "Name" = "scientificName",
+  "Author" = "scientificNameAuthorship"
+)
+WFO.data %<>% 
+  rename(all_of(renames)); rm(renames)
+
+spec.WFO <- nameMatch(spList = spec, spSource = WFO.data)
+spec.WFO %<>% 
+  rename(
+    "species" = "Submitted_Name", 
+    "species_WFO" = "Name_in_database" 
+  ) %>% 
+    select(species, species_WFO, Family)
+
+spec.WFO %>% # check name corrections
+  filter(species != species_WFO) %>% 
+  select(species, species_WFO) %>% 
+  distinct()
+
+```
+
+# plot level descriptives
+```{r}
+plot_data <- readxl::read_excel("2_data/1_raw/community/2025/SF_plot_data_2025.xlsx") %>% 
+  mutate(habitat = case_when(habitat == 'D' ~ 'fen',
+                           habitat == 'E' ~ 'heath',
+                           habitat == "X" ~ 'ridge')) 
+
+spec_list <- read.csv("2_data/1_raw/community/2025/sf_vp_species_list.csv")
+
+vp <- vp_l %>% 
+  filter(part != "other")
+
+plot_stats <- spec_list %>%
+  select(spec, species, group) %>% 
+  right_join(vp , by = "species") %>%
+  group_by(plot, group, part) %>% 
+  summarise(hits = sum(hits)) %>% 
+  na.omit() %>% 
+  mutate(habitat = as.factor(ifelse( # create habitat variable based on plot code
+    grepl('D', plot), 'fen', ifelse(
+      grepl('E', plot), 'heath', 'ridge'))
+    )) %>% 
+  mutate(treatment = as.factor(ifelse( # create treatment variable based on plot code
+    grepl('C', plot), 'control', 'snowfence'
+    ))) %>%  
+  mutate(site = as.factor(substr(plot, 2,2))) %>% # create site variable from plot code 
+  select(plot, habitat:site, group:hits)
+
+plot_stats %>% 
+  head(10)
+
+plot_stats %>%
+  readr::write_csv('2_data/2_clean/plot_stats_veg_2025.csv')
+
+rawData %>%
+  osf_ls_files() %>%
+  filter(name == "clean") %>%
+  osf_upload("2_data/2_clean/plot_stats_veg_2025.csv")
+```
+
+
+# trait data
+```{r}
+# taxonomic information
+spec_list <- read_csv("2_data/1_raw/community/2025/sf_vp_species_list.csv") %>% 
+  mutate(across(1:5, as.factor))
+```
+
+```{r data import}
+# trait data
+traits_no_chem_raw <- read_csv("2_data/1_raw/traits/sf_traits_full_v1.csv") %>% 
+  mutate(habitat = case_when(habitat == 'D' ~ 'meadow',
+                           habitat == 'E' ~ 'heath',
+                           habitat == "X" ~ 'ridge')) %>% 
+  mutate(treatment = case_when(treatment == 'C' ~ 'control',
+                           treatment == 'SF' ~ 'snowfence')) %>% 
+  left_join(spec_list, by = "spec") %>% # add taxonomic data
+  select(code:spec, species:group, everything())
+```
+
+```{r}
+leaf_chem <- read_csv("2_data/1_raw/traits/sf_leaf_chem.csv") %>% 
+  mutate(across(1:3, as.factor)) %>% 
+  mutate(across(4:8, as.numeric))
+```
+
+## trait data (full)
+
+```{r LDMC caclulation}
+traits_no_chem <- traits_no_chem_raw %>% 
+  mutate(LDMC = dweight / fweight) %>% 
+  select(code:leafa, LDMC); head(traits_no_chem, 10)
+```
+
+```{r SLA caclulation}
+traits_no_chem <- traits_no_chem_raw %>% 
+  mutate(SLA = leafa / dweight) %>% 
+  full_join(traits_no_chem) %>% 
+  select(code:dweight, leafa, LDMC, SLA); head(traits_no_chem, 10)
+
+traits_no_chem %>% 
+write_csv("2_data/2_clean/traits/traits_no_chem_w.csv")
+```
+
+```{r}
+traits_no_chem <- traits_no_chem %>% 
+  mutate(across(1:10, as.factor)) # convert catergorical variables to factor
+```
+
+```{r}
+# convert trait dataset to long format
+traits_no_chem_l <- traits_no_chem %>% 
+  pivot_longer(!code:group, names_to = "trait", values_to = "trait_value") 
+
+traits_no_chem_l %>% 
+write_csv("2_data/2_clean/traits/traits_no_chem_l.csv")
+```
+
+## trait data (pooled)
+
+```{r}
+traits <- traits_no_chem %>%  # pool data by plot and species
+  group_by(plot, spec) %>% 
+  summarise(height = mean(height, na.rm = TRUE),
+            dweight = mean(dweight, na.rm = TRUE), 
+            fweight = mean(fweight, na.rm = TRUE),
+            leafa = mean(leafa, na.rm = TRUE), 
+            LDMC = mean(LDMC, na.rm = TRUE), 
+            SLA = mean(SLA, na.rm = TRUE))
+
+traits <- traits_no_chem %>% # add taxonomic variables to pooled dataset
+  select(2:10) %>% 
+  right_join(traits, by = c("plot", "spec")) %>% 
+  distinct()
+```
+
+### add leaf chem comp
+
+```{r}
+traits <- traits %>% 
+  left_join(leaf_chem, by = c("plot", "spec")) %>% # combined data has 3 extra rows??? 
+  select(ID, everything())
+
+traits %>% 
+write_csv("2_data/2_clean/traits/traits_w.csv")
+
+rawData %>%
+  osf_ls_files() %>%
+  filter(name == "clean") %>%
+  osf_mkdir("traits") %>% 
+  osf_upload("2_data/2_clean/traits/traits_w.csv")
+```
+
+```{r}
+# convert trait dataset to long format
+traits_l <- traits %>% 
+  pivot_longer(!ID:group, names_to = "trait", values_to = "trait_value") %>% 
+  filter(!is.na(ID))
+
+traits_l %>% 
+write_csv("2_data/2_clean/traits/traits_l.csv")
+
+rawData %>%
+  osf_ls_files() %>%
+  filter(name == "clean") %>%
+  osf_mkdir("traits") %>% 
+  osf_upload("2_data/2_clean/traits/traits_l.csv")
+```
+
+## Outlier checks
+
+```{r}
+traits_no_chem %>% 
+  ggplot(aes(x = species, y = SLA)) + 
+  geom_point() + 
+  theme(axis.text.x = element_text(angle = 25, hjust = 1))
+```
+
+## TRY traits
+
+```{r}
+try_data <- rtry_import("2_data/1_raw/traits/try_data.txt")
+
+community <- read.csv("2_data/2_clean/sf_community.csv")
+community <- read.csv("2_data/2_clean/sf_community.csv")
+```
+
+```{r}
+#try_data <- rtry_import("../../1_data/TRY_data/42107.txt") %>% 
+#  rtry_remove_dup()
+
+try_summary <- try_data %>% 
+  rtry_explore(TraitName, SpeciesName)
+
+num_traits <- try_data %>% 
+  rtry_exclude(ErrorRisk >= 3, baseOn = ObsDataID) %>% # exclude outliers according to error risk
+  rtry_select_row(complete.cases(TraitID) & complete.cases(StdValue)) %>% 
+  rtry_select_col(ObservationID, AccSpeciesID, SpeciesName, TraitID, TraitName, StdValue, UnitName)  # remove anciliary data
+  
+
+georef <- try_data %>%
+  rtry_exclude(ErrorRisk >= 3, baseOn = ObsDataID) %>% 
+  rtry_select_anc(59, 60) # keep lon/lat
+
+num_traits_georef <- rtry_join_left(num_traits, georef, baseOn = ObservationID) # add lon/lat to trait data
+
+try_data_w <- rtry_trans_wider(num_traits_georef, names_from = c(TraitID, TraitName, UnitName), values_from = c(StdValue), values_fn = list(StdValue = mean)) # transform to wide 
+ 
+try_data_w <- try_data_w %>% 
+   rename(SLA = `3116_Leaf area per leaf dry mass (specific leaf area, SLA or 1/LMA): petiole included_mm2 mg-1`,
+          N = `14_Leaf nitrogen (N) content per leaf dry mass_mg/g`,
+          d15N = `78_Leaf nitrogen (N) isotope signature (delta 15N)_per mill`,
+          C = `13_Leaf carbon (C) content per leaf dry mass_mg/g`,
+          d13C = `89_Leaf carbon isotope signature (delta 13C)_per mill`,
+          CN_ratio = `146_Leaf carbon/nitrogen (C/N) ratio_g g-1`,
+          height = `3106_Plant height vegetative_m`,
+          root_depth = `6_Root rooting depth_m`,
+          root_length = `1079_Root length_cm`, 
+          LDMC = `47_Leaf dry mass per leaf fresh mass (leaf dry matter content, LDMC)_g/g`)
+```
+
+```{r}
+sf_spec <- community %>% 
+  distinct(species) %>% 
+  pull(species)
+
+try_data_filtered <- try_data_w %>% 
+  filter(SpeciesName %in% sf_spec)
+
+try_data_filtered %>% 
+  distinct(SpeciesName) %>% 
+  pull(SpeciesName) %>% 
+  setdiff(sf_spec, .)
+
+try_data_filtered %>% 
+  select(ObservationID, SpeciesName, height, LDMC, SLA, N, d15N, C, d13C, CN_ratio) %>% 
+  mutate(wN = N/10, 
+         wC = C/10, 
+         height = height * 100, 
+         SLA = SLA * 10) %>% 
+  select(!c(N, C)) %>% 
+  pivot_longer(cols = !c(ObservationID, SpeciesName), names_to = "trait", values_to = "trait_value") %>% 
+  na.omit() %>% 
+  rename(species = SpeciesName, 
+         ID = ObservationID) %>% 
+  write.csv("2_data/2_clean/traits/try_traits.csv")
+
+rawData %>%
+  osf_ls_files() %>%
+  filter(name == "clean") %>%
+  osf_mkdir("traits") %>% 
+  osf_upload("2_data/2_clean/traits/try_traits.csv")
+```
+
+### TRY mycorrhizal associations
+```{r}
+
+#| label: data import
+try_myco <- rtry_import("2_data/1_raw/traits/try_myco_association.txt")
+community <- read.csv("2_data/2_clean/sf_community.csv")
+
+```
+
+```{r}
+#| label: wrangling
+try_summary <- try_myco %>%
+  rtry_explore(TraitName, SpeciesName)
+
+myco_data <- try_myco %>%
+  #rtry_exclude(ErrorRisk >= 3, baseOn = ObsDataID) %>% # exclude outliers according to error risk
+  #rtry_select_row(complete.cases(TraitID) & complete.cases(StdValue)) %>%
+  rtry_select_col(
+    ObservationID,
+    AccSpeciesID,
+    SpeciesName,
+    TraitID,
+    TraitName,
+    OrigValueStr,
+    Reference
+  ) %>% # remove anciliary data
+  filter(TraitName == "Mycorrhiza type") %>% 
+  distinct(SpeciesName, OrigValueStr
+)
+
+```
+
+```{r}
+
+
+
+```
+
+
+# soil chem comp
+
+```{r}
+#| label: pull data from OSF
+if (!file.exists("2_data/1_raw/soil/soil_chem.csv")) {
+  if (!dir.exists("2_data/1_raw/soil")) {
+    dir.create("2_data/1_raw/soil", recursive = TRUE)
+  }
+
+  rawData %>%
+    osf_ls_files() %>%
+    filter(name == "raw") %>%
+    osf_ls_files() %>%
+    filter(name == "soil") %>%
+    osf_ls_files() %>%
+    osf_download("2_data/1_raw/soil")
+}
+```
+
+```{r}
+#| label: wrangle data and upload to OSF
+soil_chem <- read_csv("2_data/1_raw/soil/soil_chem.csv") %>%
+  mutate(
+    treat = recode(
+      treat,
+      "S" = "snowfence",
+      "C" = "control"
+    )
+  ) %>%
+  rename(site = "plot") %>%
+  mutate(plot = paste0(veg, site, treat), .before = "veg") %>%
+  mutate(plot = str_to_upper(plot)) %>%
+  mutate(
+    veg = recode(
+      veg,
+      x = "ridge",
+      e = "heath",
+      d = "fen"
+    )
+  ) %>%
+  rename(habitat = "veg", treatment = "treat") %>%
+  select(!identifier)
+
+soil_chem %>%
+  head(10)
+
+write.csv(soil_chem, "2_data/2_clean/soil/soil_chem.csv")
+
+rawData %>%
+  osf_ls_files() %>%
+  filter(name == "clean") %>%
+  osf_mkdir("soil") %>%
+  osf_upload("2_data/2_clean/soil/soil_chem.csv")
+```
+
+# soil temp
+## Tomst 
+```{r}
+#| label: pull data from osf
+
+if (!file.exists("2_data/1_raw/clim/tomst_soil_temp.csv")) {
+  if (!dir.exists("2_data/1_raw/clim")) {
+    dir.create("2_data/1_raw/clim", recursive = true)
+ }
+
+  rawData %>%
+    osf_ls_files() %>%
+    filter(name == "raw") %>%
+    osf_ls_files() %>%
+    filter(name == "clim") %>%
+    osf_ls_files() %>%
+    osf_download("2_data/1_raw/clim", conflicts = "overwrite")
+}
+
+```
+
+## seasonal temperatures
+```{r}
+#| label: pull data from osf
+ 
+if (!file.exists("2_data/1_raw/clim/seasonal_soil_temperatures.csv")) {
+  if (!dir.exists("2_data/1_raw/clim")) {
+    dir.create("2_data/1_raw/clim", recursive = true)
+ }
+
+  rawdata %>%
+    osf_ls_files() %>%
+    filter(name == "raw") %>%
+    osf_ls_files() %>%
+    filter(name == "clim") %>%
+    osf_ls_files() %>%
+    osf_download("2_data/1_raw/clim")
+}
+
+```
+
+```{r}
+#| label: wrangel data and upload to osf
+soil_temp <- read_csv("2_data/1_raw/clim/seasonal_soil_temperatures.csv") %>%
+  select(!...1) %>%
+  mutate(
+    vegetation = recode(
+      vegetation,
+      x = "ridge",
+      e = "heath",
+      d = "fen"
+    )
+  ) %>%
+  mutate(site = substr(plot, 2, 2), .before = "season_class") %>%
+  select(!plot)
+
+head(soil_temp, 10)
+
+write_csv(soil_temp, "2_data/2_clean/clim/soil_temp.csv")
+
+rawdata %>%
+  osf_ls_files() %>%
+  filter(name == "clean") %>%
+  osf_mkdir("clim") %>%
+  osf_upload("2_data/2_clean/clim/soil_temp.csv")
+```
+
+# macroclimate
+## Miellejokka (SITES)
+```{r}
+#| label: import data
+clim_2019 <- read_csv("2_data/1_raw/clim/MJA_clim_2019.csv")
+clim_2020 <- read_csv("2_data/1_raw/clim/MJA_clim_2020.csv")
+clim_2021 <- read_csv("2_data/1_raw/clim/MJA_clim_2021.csv")
+clim_2022 <- read_csv("2_data/1_raw/clim/MJA_clim_2022.csv")
+clim_2023 <- read_csv("2_data/1_raw/clim/MJA_clim_2023.csv")
+clim_2024 <- read_csv("2_data/1_raw/clim/MJA_clim_2024.csv")
+clim_2025 <- read_csv("2_data/1_raw/clim/MJA_clim_2025.csv")
+
+clim <- bind_rows(clim_2019, clim_2020, clim_2021, clim_2022, clim_2023, clim_2024, clim_2025); rm(clim_2019, clim_2020, clim_2021, clim_2022, clim_2023, clim_2024, clim_2025)
+
+
+write_csv(clim, "2_data/2_clean/clim/MJA_clim.csv")
+
+```
+
+```{r}
+rawData %>% # macroclimatic data
+  osf_ls_files() %>%
+  filter(name == "clean") %>%
+  osf_mkdir("clim") %>% 
+  osf_upload("2_data/2_clean/clim/MJA_clim.csv")
+
+rawData %>% # metadata
+  osf_ls_files() %>%
+  filter(name == "clean") %>%
+  osf_mkdir("clim") %>% 
+  osf_upload("2_data/1_raw/clim/MJA_clim_metadata.csv")
+
+```
+```{r}
+
+clim %>% 
+  mutate(
+    year = as.numeric(format(TIMESTAMP, "%Y")),
+    month = as.numeric(format(TIMESTAMP, "%m")),
+    .before = TIMESTAMP
+  ) %>% 
+  #group_by(year) %>% 
+  summarise(
+    tYear = mean(TA, na.rm  = TRUE),
+    pYear = sum(PRECIP, na.rm = TRUE)/7,
+  )
+
+```
+
+## abisko weather stations
+```{r}
+
+airtemp_auto <- read_csv2("2_data/1_raw/clim/abisko_historical_t.csv")
+airtemp <- read_csv("2_data/1_raw/clim/abisko_auto_historical_t.csv")
+
+precip_auto <- read_csv("2_data/1_raw/clim/abisko_auto_historical_p.csv")
+precip <- read_csv2("2_data/1_raw/clim/abisko_historical_p.csv")
+
+```
+
+### data cleaning
+```{r}
+
+macroclim <- left_join(
+  bind_rows(
+    precip %>%
+      mutate(precipitation = as.numeric(precipitation)) %>%
+      select(date, precipitation) %>%
+      filter(as_date(date) < as_date("2019-02-18")),
+    precip_auto %>%
+      group_by(date) %>%
+      summarise(precipitation = sum(precipitation)) %>%
+      filter(as_date(date) >= as_date("2018-11-30")),
+  ),
+  bind_rows(
+    airtemp_auto %>%
+      mutate(airtemp = as.numeric(airtemp)) %>%
+      group_by(date) %>%
+      summarise(
+        mean_airtemp = mean(airtemp),
+        max_airtemp = max(airtemp),
+        min_airtemp = min(airtemp),
+      ) %>%
+      filter(as_date(date) < as_date("2018-11-30")),
+    airtemp %>%
+      select(date, airtemp) %>%
+      group_by(date) %>%
+      summarise(
+        mean_airtemp = mean(airtemp),
+        med_airtemp = median(airtemp),
+        max_airtemp = max(airtemp),
+        min_airtemp = min(airtemp),
+      ) %>%
+      filter(as_date(date) >= as_date("2018-11-30")),
+  )
+) %>% 
+  mutate(
+    year = year(date),
+    month = month(date),
+    .after = "date"
+  )
+
+write_csv(macroclim, "2_data/2_clean/clim/abisko_macroclim.csv")
+
+```
+

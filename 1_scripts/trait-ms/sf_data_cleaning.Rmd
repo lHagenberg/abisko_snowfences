@@ -40,7 +40,6 @@ rawData <- osf_retrieve_node("xw3hy")
 # data cleaning
 ## pinpoint data
 ### vascular plants
-#### pinpoint 2025
 ```{r read data}
 #| label: read data
 vp_l <- readxl::read_excel("2_data/1_raw/community/2025/SF_pinpoint_2025.xlsx", sheet = "VP") %>% 
@@ -122,109 +121,6 @@ rawData %>%
   filter(name == "clean") %>%
   osf_upload("2_data/2_clean/plot_stats_veg_2025.csv")
 ```
-
-#### historical
-```{r}
-historicalD <- readxl::read_excel("2_data/1_raw/community/sf_historical_d.xlsx") %>%
-  rename("plot" = "...1", "year" = "Year") %>% 
-  pivot_longer(cols = !plot:year, names_to = "species", values_to = "hits") %>% 
-  na.omit()
-
-historicalE <- readxl::read_excel("2_data/1_raw/community/sf_historical_e.xlsx") %>%
-  rename("plot" = "...1", "year" = "Year") %>% 
-  pivot_longer(cols = !plot:year, names_to = "species", values_to = "hits") %>% 
-  na.omit()
-
-historicalX <- readxl::read_excel("2_data/1_raw/community/sf_historical_x.xlsx", sheet = "VP") %>%
-  rename("plot" = "...1", "year" = "Year") %>% 
-  pivot_longer(cols = !plot:year, names_to = "species", values_to = "hits") #%>% 
-  na.omit()
-
-historical <- bind_rows(historicalD, historicalE, historicalX)
-```
-
-```{r}
-
-historicalX %>% 
-  filter_out(species %in% vp_l$species) %>% 
-  distinct(species) %>% 
-  pull()
-
-```
-
-### cryptogams
-```{r}
-
-cryp_l <- readxl::read_excel("2_data/1_raw/community/2025/SF_pinpoint_2025.xlsx", sheet = "Gr") %>% 
-  pivot_longer(!species, names_to = "plot", values_to = "hits") %>% 
-  na.omit()
-
-```
-
-### merge 2025 and historical data
-```{r}
-
-bind_rows(
-  historical,
-  vp_l %>% 
-    mutate(year = 2025, .after = plot) %>% 
-    select(plot, year, species, hits)
-)
-
-```
-
-### harmonize species names
-```{r}
-
-vp_l %>% 
-  group_by(plot, species) %>% 
-  summarise(hits = sum(hits))
-
-vp_l <- vp_l %>% # change names in try dataset
-   mutate(
-    species = recode_values(
-       species,
-       "Empetrum nigrum (brown)" ~ "Empdead",
-       "Empetrum nigrum (gray)" ~ "Empdead",
-       "Arctous alpina" ~ "Arctostaphylos alpinus",
-       "Phylodoce caerulea" ~ "Phyllodoce caerulea",
-       default = species
-     )
-   )
-
-```
-
-```{r}
-
-spec <- historicalX %>% 
-  distinct(species) %>% 
-  mutate(genus = word(species, 1), epithet = word(species, 2)) %>%
-  rename("Name" = "species")
-
-WFO.remember("2_data/2_clean/classification.csv")
-
-renames <- c(
-  "Name" = "scientificName",
-  "Author" = "scientificNameAuthorship"
-)
-WFO.data %<>% 
-  rename(all_of(renames)); rm(renames)
-
-spec.WFO <- nameMatch(spList = spec, spSource = WFO.data)
-spec.WFO %<>% 
-  rename(
-    "species" = "Submitted_Name", 
-    "species_WFO" = "Name_in_database" 
-  ) %>% 
-    select(species, species_WFO, Family)
-
-spec.WFO %>% # check name corrections
-  filter(species != species_WFO) %>% 
-  select(species, species_WFO) %>% 
-  distinct()
-
-```
-
 
 ## trait data
 ```{r}
